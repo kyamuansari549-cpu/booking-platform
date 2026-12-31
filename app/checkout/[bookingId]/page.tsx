@@ -16,7 +16,9 @@ export default async function CheckoutPage({
   const { bookingId } = await params;
   const session = await auth();
   if (!session?.user?.id) {
-    redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(`/checkout/${bookingId}`)}`);
+    redirect(
+      `/login?callbackUrl=${encodeURIComponent(`/checkout/${bookingId}`)}`,
+    );
   }
 
   const booking = await getBookingForUser(db, session.user.id, bookingId);
@@ -44,8 +46,7 @@ export default async function CheckoutPage({
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
         <h1 className="text-2xl font-semibold">You&apos;re booked!</h1>
         <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-          {booking.eventTitle} ·{" "}
-          {booking.seats.map((s) => s.label).join(", ")}
+          {booking.eventTitle} · {booking.seats.map((s) => s.label).join(", ")}
         </p>
         <Link href="/bookings" className="mt-6 inline-block text-sm underline">
           View my bookings
@@ -57,7 +58,9 @@ export default async function CheckoutPage({
   if (booking.status !== "PENDING") {
     return (
       <div className="mx-auto max-w-2xl px-6 py-24 text-center">
-        <h1 className="text-2xl font-semibold">Booking {booking.status.toLowerCase()}</h1>
+        <h1 className="text-2xl font-semibold">
+          Booking {booking.status.toLowerCase()}
+        </h1>
         <Link href="/bookings" className="mt-6 inline-block text-sm underline">
           Back to my bookings
         </Link>
@@ -69,7 +72,8 @@ export default async function CheckoutPage({
     <div className="mx-auto max-w-2xl px-6 py-12">
       <h1 className="text-3xl font-semibold tracking-tight">Checkout</h1>
       <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-        Seats held for <HoldCountdown expiresAt={booking.holdExpiresAt!.toISOString()} />
+        Seats held for{" "}
+        <HoldCountdown expiresAt={booking.holdExpiresAt!.toISOString()} />
       </p>
 
       <div className="mt-8 rounded-2xl border border-black/10 p-6 dark:border-white/10">
@@ -78,7 +82,8 @@ export default async function CheckoutPage({
           {booking.seats.map((s) => (
             <li key={s.id} className="flex justify-between">
               <span>
-                Seat {s.label} <span className="text-zinc-500">· {s.tierName}</span>
+                Seat {s.label}{" "}
+                <span className="text-zinc-500">· {s.tierName}</span>
               </span>
               <span>{inr(s.price)}</span>
             </li>
@@ -91,7 +96,10 @@ export default async function CheckoutPage({
       </div>
 
       <div className="mt-6">
-        <RazorpayPayButton bookingId={booking.id} label={inr(booking.totalAmount)} />
+        <RazorpayPayButton
+          bookingId={booking.id}
+          label={inr(booking.totalAmount)}
+        />
         <div className="mt-3 text-center">
           <ReleaseHoldButton bookingId={booking.id} />
         </div>

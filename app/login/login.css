@@ -1,0 +1,18 @@
+body:has(.sb-login)>:is(header,footer){display:none}
+.sb-login{min-height:100svh;background:radial-gradient(ellipse at 50% 40%,#1e3930,#0b1815 72%);display:grid;place-items:center;padding:32px 18px;font-family:var(--font-geist-sans),Arial,sans-serif}
+.sb-login section{width:min(100%,460px);border-radius:26px;overflow:hidden;mask:radial-gradient(circle at 0 158px,transparent 12px,#000 13px) left/51% 100% no-repeat,radial-gradient(circle at 100% 158px,transparent 12px,#000 13px) right/51% 100% no-repeat}
+.sb-login .pass-art{background:#194939;color:#f9f9ec;position:relative;height:158px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;padding:28px 36px;overflow:hidden}
+.sb-login .pass-art svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.sb-login .pass-art a{z-index:1;font-size:26px;font-weight:700;letter-spacing:-1.5px}
+.sb-login .barcode{height:25px;width:94px;background:repeating-linear-gradient(90deg,#dbf4c1 0 2px,transparent 2px 5px,#dbf4c1 5px 6px,transparent 6px 9px,#dbf4c1 9px 13px,transparent 13px 15px,#dbf4c1 15px 16px,transparent 16px 20px)}
+.sb-login .pass-body{background:#f8f8f1;color:#10251e;text-align:center;padding:42px 40px 34px;position:relative}
+.sb-login .pass-body:before{content:"";position:absolute;left:0;right:0;top:-1px;border-top:2px dashed #81a38b}
+.sb-login h1{font-size:clamp(26px,5vw,32px);letter-spacing:-1.4px;font-weight:650;line-height:1.18}
+.sb-login p{font-size:15px;color:#52635d;max-width:320px;margin:13px auto 0;line-height:1.55}
+.sb-login [role=alert]{color:#982c19}
+.sb-login button{margin:30px 0 23px;background:white;display:flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:15px 8px;border:1px solid #c2cdc6;border-radius:13px;box-shadow:0 2px 3px #10251e0d;font-size:16px;font-weight:600;cursor:pointer}
+.sb-login button:hover{border-color:#467262;background:#fbfffa}
+.sb-login button:disabled{opacity:.7;cursor:wait}
+.sb-login .explore{font-size:14px;font-weight:500;color:#325847}
+.sb-login .explore:hover{text-decoration:underline}
+@media(max-width:480px){.sb-login .pass-body{padding:34px 22px 28px}.sb-login .pass-art{padding:26px}.sb-login .pass-art svg{transform:translateX(44px)}}

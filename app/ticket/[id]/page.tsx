@@ -19,7 +19,7 @@ export default async function Ticket({
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   if (!user) {
-    redirect("/api/auth/signin?callbackUrl=" + encodeURIComponent("/ticket/" + id));
+    redirect("/login?callbackUrl=" + encodeURIComponent("/ticket/" + id));
   }
   const b = await getBookingForUser(db, user, id);
   if (b?.status !== "CONFIRMED") {
@@ -28,10 +28,14 @@ export default async function Ticket({
         <h1 className="text-2xl font-semibold">Ticket unavailable</h1>
         <p className="my-4">
           {b
-            ? "This booking is " + b.status.toLowerCase() + ". Only confirmed bookings have an entry ticket."
+            ? "This booking is " +
+              b.status.toLowerCase() +
+              ". Only confirmed bookings have an entry ticket."
             : "Check the link and sign in with the Google account used to book this ticket."}
         </p>
-        <Link className="underline" href="/bookings">My bookings</Link>
+        <Link className="underline" href="/bookings">
+          My bookings
+        </Link>
       </section>
     );
   }

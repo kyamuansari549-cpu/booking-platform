@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { auth, signIn, signOut } from "@/auth";
+import { auth, signOut } from "@/auth";
 
 export async function SiteHeader() {
   const session = await auth();
@@ -60,19 +60,12 @@ export async function SiteHeader() {
               </form>
             </div>
           ) : (
-            <form
-              action={async () => {
-                "use server";
-                await signIn("google");
-              }}
+            <Link
+              href="/login"
+              className="rounded-full bg-zinc-950 px-4 py-2 text-sm text-white dark:bg-zinc-50 dark:text-zinc-950"
             >
-              <button
-                type="submit"
-                className="rounded-full bg-zinc-950 px-4 py-1.5 text-sm text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200"
-              >
-                Sign in
-              </button>
-            </form>
+              Sign in
+            </Link>
           )}
         </div>
       </div>

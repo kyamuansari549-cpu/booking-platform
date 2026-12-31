@@ -59,7 +59,7 @@ export default async function Admin({
   searchParams: Promise<Record<string, string>>;
 }) {
   const me = (await auth())?.user;
-  if (!me?.id) redirect("/api/auth/signin?callbackUrl=%2Fadmin");
+  if (!me?.id) redirect("/login?callbackUrl=%2Fadmin");
   if (me.role !== "ADMIN") notFound();
   const params = await searchParams;
   const tab = views.includes(params.tab) ? params.tab : "Overview";

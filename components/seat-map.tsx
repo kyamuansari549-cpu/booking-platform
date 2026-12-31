@@ -107,7 +107,7 @@ export function SeatMap({
       });
       if (res.status === 401) {
         router.push(
-          `/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.pathname)}`,
+          `/login?callbackUrl=${encodeURIComponent(window.location.pathname)}`,
         );
         return;
       }
@@ -263,7 +263,7 @@ export function SeatMap({
           </button>
         ) : (
           <Link
-            href={`/api/auth/signin?callbackUrl=${encodeURIComponent(`/events/${eventId}`)}`}
+            href={`/login?callbackUrl=${encodeURIComponent(`/events/${eventId}`)}`}
             className="rounded-full bg-zinc-950 px-6 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200"
           >
             Sign in to book

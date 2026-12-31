@@ -58,9 +58,7 @@ async function changeListing(
 export default async function OrganizerPage() {
   const session = await auth();
   if (!session?.user?.id) {
-    redirect(
-      `/api/auth/signin?callbackUrl=${encodeURIComponent("/organizer")}`,
-    );
+    redirect(`/login?callbackUrl=${encodeURIComponent("/organizer")}`);
   }
 
   if (session.user.role === "USER") {

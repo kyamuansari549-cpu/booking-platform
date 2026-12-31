@@ -5,7 +5,9 @@ import { EventForm } from "./event-form";
 export default async function NewEventPage() {
   const session = await auth();
   if (!session?.user?.id) {
-    redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent("/organizer/events/new")}`);
+    redirect(
+      `/login?callbackUrl=${encodeURIComponent("/organizer/events/new")}`,
+    );
   }
   if (session.user.role === "USER") redirect("/organizer");
 

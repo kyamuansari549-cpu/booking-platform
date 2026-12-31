@@ -24,7 +24,7 @@ const badge: Record<string, string> = {
 export default async function BookingsPage() {
   const session = await auth();
   if (!session?.user?.id) {
-    redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent("/bookings")}`);
+    redirect(`/login?callbackUrl=${encodeURIComponent("/bookings")}`);
   }
 
   await expireStaleHolds(db);

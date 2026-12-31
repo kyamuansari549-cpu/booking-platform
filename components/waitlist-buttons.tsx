@@ -19,7 +19,7 @@ export function JoinWaitlistButton({
   async function join() {
     if (!signedIn) {
       router.push(
-        `/api/auth/signin?callbackUrl=${encodeURIComponent(`/events/${eventId}`)}`
+        `/login?callbackUrl=${encodeURIComponent(`/events/${eventId}`)}`,
       );
       return;
     }

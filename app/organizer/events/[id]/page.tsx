@@ -73,7 +73,7 @@ export default async function OrganizerEventPage({
   const session = await auth();
   if (!session?.user?.id) {
     redirect(
-      `/api/auth/signin?callbackUrl=${encodeURIComponent(`/organizer/events/${id}`)}`,
+      `/login?callbackUrl=${encodeURIComponent(`/organizer/events/${id}`)}`,
     );
   }
 
