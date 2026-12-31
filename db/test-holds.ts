@@ -1,3 +1,4 @@
+import { couponTotal } from "../lib/coupon";
 /**
  * End-to-end test of the seat-hold logic against PGlite (in-process Postgres).
  * Run: npx tsx db/test-holds.ts
@@ -69,12 +70,28 @@ async function main() {
         label,
         row: "A",
         number: i + 1,
-      }))
+      })),
     )
     .returning({ id: schema.seats.id });
   const [s1, s2, s3, s4] = seatRows.map((s) => s.id);
 
   // A: hold 2 seats
+  const settings = JSON.stringify([
+    {
+      eventId: event.id,
+      code: "TEST",
+      percent: 25,
+      until: new Date(Date.now() + 60000).toISOString(),
+    },
+  ]);
+  ok(
+    "coupon calculated in paise",
+    couponTotal(1000, event.id, "test", settings) === 750,
+  );
+  ok(
+    "coupon event scope",
+    couponTotal(1000, user.id, "test", settings) === null,
+  );
   const hold = await createHold(db, user.id, event.id, [s1, s2]);
   ok("hold returns booking id", !!hold.bookingId);
   ok("hold total = 2 x 10000", hold.totalAmount === 20000);
@@ -84,7 +101,7 @@ async function main() {
     .where(eq(schema.seats.tierId, tier.id));
   ok(
     "held seats marked HELD",
-    heldSeats.filter((s) => s.status === "HELD").length === 2
+    heldSeats.filter((s) => s.status === "HELD").length === 2,
   );
 
   // B: overlapping hold fails with 409-style error
@@ -130,8 +147,8 @@ async function main() {
   // E: race — 5 concurrent holds for the same seat, exactly one wins
   const results = await Promise.allSettled(
     Array.from({ length: 5 }, (_, i) =>
-      createHold(db, i % 2 === 0 ? user.id : user2.id, event.id, [s1])
-    )
+      createHold(db, i % 2 === 0 ? user.id : user2.id, event.id, [s1]),
+    ),
   );
   const wins = results.filter((r) => r.status === "fulfilled").length;
   ok("exactly one racer wins the seat", wins === 1);

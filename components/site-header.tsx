@@ -34,6 +34,7 @@ export async function SiteHeader() {
               Organizer
             </Link>
           )}
+          {session?.user.role === "ADMIN" && <Link href="/admin">Admin</Link>}
         </nav>
 
         <div>

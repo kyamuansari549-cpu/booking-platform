@@ -50,6 +50,7 @@ export function SeatMap({
 }) {
   const [selection, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [coupon, setCoupon] = useState("");
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   useEffect(() => {
@@ -102,7 +103,7 @@ export function SeatMap({
       const res = await fetch("/api/holds", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ eventId, seatIds: selected }),
+        body: JSON.stringify({ eventId, coupon, seatIds: selected }),
       });
       if (res.status === 401) {
         router.push(
@@ -111,6 +112,11 @@ export function SeatMap({
         return;
       }
       if (res.status === 409) {
+        const issue = await res.clone().json();
+        if (issue.error?.includes("coupon")) {
+          setError(issue.error);
+          return;
+        }
         setError(
           "Some of those seats were just taken. The map has been refreshed — pick again.",
         );
@@ -219,6 +225,15 @@ export function SeatMap({
       )}
 
       {/* Summary / CTA */}
+      <label className="mt-5 block text-sm">
+        Coupon (optional, applied at checkout){" "}
+        <input
+          className="rounded-lg border p-2"
+          value={coupon}
+          maxLength={40}
+          onChange={(e) => setCoupon(e.target.value)}
+        />
+      </label>
       <div className="sticky bottom-2 z-10 bg-background shadow-lg mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/10 p-4 dark:border-white/10">
         <div className="text-sm">
           {selected.length === 0 ? (

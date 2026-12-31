@@ -6,6 +6,7 @@ import { createHold, releaseHold, SeatUnavailableError } from "@/lib/holds";
 
 const holdSchema = z.object({
   eventId: z.string().uuid(),
+  coupon: z.string().max(40).optional(),
   seatIds: z.array(z.string().uuid()).min(1).max(10),
 });
 
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
       session.user.id,
       parsed.data.eventId,
       parsed.data.seatIds,
+      parsed.data.coupon,
     );
     return NextResponse.json(hold, { status: 201 });
   } catch (e) {

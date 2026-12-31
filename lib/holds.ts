@@ -1,3 +1,4 @@
+import { couponTotal } from "./coupon";
 import { remainingCapacity, fulfillWaitlist } from "./waitlist";
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -41,6 +42,7 @@ export async function createHold(
   userId: string,
   eventId: string,
   seatIds: string[],
+  coupon = "",
 ) {
   const uniqueIds = [...new Set(seatIds)];
   if (uniqueIds.length === 0) throw new Error("No seats selected");
@@ -94,7 +96,13 @@ export async function createHold(
       )
         throw new SeatUnavailableError("Seats reserved for the waitlist");
     }
-    const totalAmount = rows.reduce((sum, r) => sum + r.price, 0);
+    const totalAmount = couponTotal(
+      rows.reduce((sum, r) => sum + r.price, 0),
+      eventId,
+      coupon,
+    );
+    if (totalAmount === null)
+      throw new SeatUnavailableError("Invalid or expired coupon");
     const holdExpiresAt = new Date(
       Math.min(sale.startsAt.getTime(), Date.now() + HOLD_TTL_SECONDS * 1000),
     );

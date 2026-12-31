@@ -1,3 +1,4 @@
+import { Roster } from "@/components/roster";
 import { Scanner } from "@/components/ticket";
 import { and, eq, inArray } from "drizzle-orm";
 import { bookings, payments, users } from "@/db/schema";
@@ -144,7 +145,7 @@ export default async function OrganizerEventPage({
               <th className="px-4 py-3">Sold</th>
               <th className="px-4 py-3">Held</th>
               <th className="px-4 py-3">Available</th>
-              <th className="px-4 py-3">Revenue</th>
+              <th className="px-4 py-3">Face value</th>
               <th className="px-4 py-3">Occupancy</th>
             </tr>
           </thead>
@@ -208,6 +209,14 @@ export default async function OrganizerEventPage({
         </section>
       )}
       <Scanner eventId={event.id} />
+      <Roster
+        rows={attendees.map((a) => [
+          a.name ?? "",
+          a.email,
+          a.seatLabels.join(", "),
+          a.checkedInAt ? "Yes" : "No",
+        ])}
+      />
       <h2 className="mt-12 text-xl font-semibold">
         Attendees{" "}
         <span className="font-normal text-zinc-500">({attendees.length})</span>
@@ -230,6 +239,7 @@ export default async function OrganizerEventPage({
             <tbody>
               {attendees.map((a) => (
                 <tr
+                  data-attendee=""
                   key={a.bookingId}
                   className="border-b border-black/5 last:border-0 dark:border-white/5"
                 >

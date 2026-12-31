@@ -69,8 +69,7 @@ export async function getEventStats(
     .where(eq(ticketTiers.eventId, eventId))
     .groupBy(seats.tierId, seats.status);
 
-  // Revenue per tier: sum of tier price over every seat in a CONFIRMED
-  // booking. Exact, since each seat row contributes its own tier's price.
+  // Face value before booking discounts.
   const tierRevenue = await db
     .select({
       tierId: seats.tierId,
@@ -105,7 +104,13 @@ export async function getEventStats(
     .select({ total: sql<number>`coalesce(sum(${payments.amount}), 0)` })
     .from(payments)
     .innerJoin(bookings, eq(bookings.id, payments.bookingId))
-    .where(and(eq(bookings.eventId, eventId), eq(payments.status, "CAPTURED")));
+    .where(
+      and(
+        eq(bookings.eventId, eventId),
+        eq(bookings.status, "CONFIRMED"),
+        eq(payments.status, "CAPTURED"),
+      ),
+    );
 
   const [checkedInRow] = await db
     .select({ n: count() })
