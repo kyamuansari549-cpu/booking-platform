@@ -32,10 +32,13 @@ function ok(name: string, cond: boolean) {
 
 async function main() {
   // Apply migrations in order.
-  const sql = readFileSync("db/migrations/0000_wet_dorian_gray.sql", "utf8");
-  await pg.exec(sql);
-  const sql1 = readFileSync("db/migrations/0001_add_checked_in_at.sql", "utf8");
-  await pg.exec(sql1);
+  for (const name of [
+    "0000_wet_dorian_gray",
+    "0001_add_checked_in_at",
+    "0002_organizer_access",
+    "0003_moderation",
+  ])
+    await pg.exec(readFileSync("db/migrations/" + name + ".sql", "utf8"));
 
   const [user] = await tdb
     .insert(schema.users)
@@ -55,6 +58,7 @@ async function main() {
       startsAt: new Date(Date.now() + 86400000),
       endsAt: new Date(Date.now() + 90000000),
       status: "PUBLISHED",
+      review: "APPROVED",
       organizerId: user.id,
     })
     .returning();
@@ -92,6 +96,26 @@ async function main() {
     "coupon event scope",
     couponTotal(1000, user.id, "test", settings) === null,
   );
+  await tdb.insert(schema.coupons).values({
+    eventId: event.id,
+    code: "LAUNCH",
+    percent: 20,
+    maxUses: 1,
+    expires: new Date(Date.now() + 60000),
+  });
+  const discounted = await createHold(db, user.id, event.id, [s1], "launch");
+  ok("discount applies", discounted.totalAmount === 8000);
+  ok(
+    "usage limit",
+    await createHold(db, user2.id, event.id, [s2], "launch").then(
+      () => false,
+      () => true,
+    ),
+  );
+  await releaseHold(db, user.id, discounted.bookingId);
+  const again = await createHold(db, user2.id, event.id, [s2], "launch");
+  ok("cancelled holds restore coupon", again.totalAmount === 8000);
+  await releaseHold(db, user2.id, again.bookingId);
   const hold = await createHold(db, user.id, event.id, [s1, s2]);
   ok("hold returns booking id", !!hold.bookingId);
   ok("hold total = 2 x 10000", hold.totalAmount === 20000);

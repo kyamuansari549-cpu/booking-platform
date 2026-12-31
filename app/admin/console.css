@@ -1,0 +1,48 @@
+
+.console{background:#101314;color:#f1f4f2;min-height:90vh;color-scheme:dark;font:14px/1.55 Arial,sans-serif;--line:#303638;--soft:#a2aeac;--accent:#c3efa7;overflow-wrap:anywhere}
+.console .workspace{max-width:1420px;margin:auto;display:grid;grid-template-columns:230px minmax(0,1fr);min-height:90vh}
+.console aside{padding:36px 20px;border-right:1px solid var(--line)}
+.console aside h2{padding:0 12px 28px;display:flex;gap:10px;align-items:center}
+.console aside h2 small{font:10px monospace;color:var(--accent);letter-spacing:1px;border:1px solid #52624c;padding:2px 6px;border-radius:5px}
+.console nav{display:flex;flex-direction:column;gap:5px}
+.console nav a{white-space:nowrap;display:flex;gap:12px;align-items:center;color:#b9c3c2;padding:11px 14px;border-radius:9px;font-weight:500}
+.console nav a:hover,.console .record:hover,.console .metrics a:hover{background:#242a2b}
+.console nav a[aria-current]{background:#2b392e;color:var(--accent)}
+.console nav b{margin-left:auto}
+.console .desk{min-width:0;padding:36px clamp(16px,4vw,58px);display:flex;flex-direction:column;gap:22px}
+.console h1{font-size:32px;font-weight:600;letter-spacing:-1.2px}
+.console h2{font-size:18px;font-weight:600;letter-spacing:-.4px}
+.console small{display:block;color:var(--soft);font-size:13px}
+.console strong{font-weight:600;font-size:15px}
+.console .line,.console .record,.console .queue{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.console .metrics,.console .split{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.console .split{grid-template-columns:1.65fr 1fr}
+.console .metrics a,.console .panel{background:#191d1f;border-radius:15px;border:1px solid var(--line);min-width:0}
+.console .metrics a,.console .pad,.console .record{padding:21px}
+.console .metrics strong{font-size:clamp(23px,2vw,32px);display:block;margin-top:10px;letter-spacing:-1px}
+.console .metrics a:first-child{background:#203a31;border-color:#3b5847}
+.console .metrics a:first-child strong,.console .line a,.console .tools a,.console summary{color:var(--accent)}
+.console .panel>article+article,.console .record+.record,.console .queue{border-top:1px solid var(--line)}
+.console .queue{padding:15px 0;margin-top:12px}
+.console .chart{height:130px;display:flex;align-items:end;gap:2%;padding-bottom:20px;margin-top:12px;background:repeating-linear-gradient(0deg,transparent,transparent 30px,#282e30 31px)}
+.console .chart div{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.console .chart b{background:var(--accent);border-radius:4px}
+.console .chart small{position:absolute;bottom:-20px;font-size:10px}
+.console .tag{padding:4px 9px;border-radius:7px;color:#bbc6cd;background:#293137;font-size:12px;text-transform:capitalize}
+.console :is([data-state=PUBLISHED],[data-state=APPROVED],[data-state=CONFIRMED],[data-state=CAPTURED]){background:#263f34;color:#acf2c8}
+.console [data-state=PENDING]{background:#433526;color:#ffcf89}
+.console .tools{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-width:0}
+.console article>.tools,.console article p,.console details{margin:12px 0}
+.console p{color:#c0cacb;white-space:pre-line}
+.console input:not([type=checkbox]),.console select,.console textarea{min-width:0;max-width:100%;border:1px solid #434c50;background:#121617;border-radius:9px;padding:10px 12px;color:white}
+.console input[type=search]{flex:1 1 190px}
+.console .stack{display:grid;gap:14px;max-width:550px;margin-top:16px}
+.console .stack :is(input:not([type=checkbox]),textarea,select){width:100%;display:block;margin-top:5px}
+.console button,.console summary{cursor:pointer}
+.console button{font-weight:600;border-radius:9px;padding:10px 15px}
+.console .primary{background:var(--accent);color:#16261a}
+.console .danger{background:#422729;color:#ffb0aa}
+.console button:disabled{opacity:.6}
+.console .empty{text-align:center;padding:50px;color:var(--soft)}
+@media(max-width:1000px){.console .workspace{display:block}.console aside{padding:16px 16px 0;border:none}.console aside h2{display:none}.console nav{flex-direction:row;overflow:auto}.console .desk{padding-top:20px}}
+@media(max-width:700px){.console .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.console .split{grid-template-columns:1fr}.console .pad,.console .metrics a,.console .record{padding:14px}.console .desk{gap:15px}.console h1{font-size:26px}.console .tools{gap:9px}}

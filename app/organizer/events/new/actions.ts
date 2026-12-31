@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { events, seats, ticketTiers } from "@/db/schema";
+import { activity, events, seats, ticketTiers } from "@/db/schema";
 
 const tierSchema = z.object({
   name: z.string().trim().min(1).max(64),
@@ -32,18 +32,19 @@ function parseRows(raw: string): string[] {
       raw
         .split(",")
         .map((r) => r.trim().toUpperCase())
-        .filter(Boolean)
+        .filter(Boolean),
     ),
   ];
 }
 
 export async function createEvent(
   _prev: CreateEventState,
-  input: unknown
+  input: unknown,
 ): Promise<CreateEventState> {
   const session = await auth();
   if (!session?.user?.id) return { error: "Sign in required" };
-  if (session.user.role === "USER") return { error: "Organizer access required" };
+  if (session.user.role === "USER")
+    return { error: "Organizer access required" };
 
   const parsed = eventSchema.safeParse(input);
   if (!parsed.success) {
@@ -59,12 +60,18 @@ export async function createEvent(
   if (endsAt <= startsAt) return { error: "End must be after start" };
   if (startsAt < new Date()) return { error: "Start must be in the future" };
 
-  const tierRows = data.tiers.map((t) => ({ ...t, rowList: parseRows(t.rows) }));
+  const tierRows = data.tiers.map((t) => ({
+    ...t,
+    rowList: parseRows(t.rows),
+  }));
   for (const t of tierRows) {
-    if (t.rowList.length === 0) return { error: `Tier "${t.name}": no valid rows` };
+    if (t.rowList.length === 0)
+      return { error: `Tier "${t.name}": no valid rows` };
     if (!/^[A-Z0-9]+$/.test(t.rowList.join(""))) {
       // rows are single alnum labels like A, B, C1
-      return { error: `Tier "${t.name}": rows must be letters/numbers, comma-separated` };
+      return {
+        error: `Tier "${t.name}": rows must be letters/numbers, comma-separated`,
+      };
     }
     const total = t.rowList.length * t.perRow;
     if (total > 2000) return { error: `Tier "${t.name}": max 2000 seats` };
@@ -86,6 +93,11 @@ export async function createEvent(
       })
       .returning({ id: events.id });
 
+    await t.insert(activity).values({
+      actor: session.user.id,
+      action: "Event · created",
+      subject: data.title + " · " + event.id,
+    });
     for (const tier of tierRows) {
       const [row] = await t
         .insert(ticketTiers)
@@ -103,7 +115,7 @@ export async function createEvent(
           label: `${r}-${i + 1}`,
           row: r,
           number: i + 1,
-        }))
+        })),
       );
       await t.insert(seats).values(seatValues);
     }

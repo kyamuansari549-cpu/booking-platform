@@ -48,6 +48,7 @@ async function main() {
       startsAt: new Date(Date.now() + 21 * 24 * 3600 * 1000),
       endsAt: new Date(Date.now() + 21 * 24 * 3600 * 1000 + 3 * 3600 * 1000),
       status: "PUBLISHED",
+      review: "APPROVED",
       organizerId,
     })
     .returning();
@@ -63,13 +64,20 @@ async function main() {
       startsAt: new Date(Date.now() + 45 * 24 * 3600 * 1000),
       endsAt: new Date(Date.now() + 46 * 24 * 3600 * 1000),
       status: "PUBLISHED",
+      review: "APPROVED",
       organizerId,
     })
     .returning();
 
   const tierSpecs = [
     // event, tier name, price (paise), rows, seats per row
-    { event: concert, name: "VIP", price: 499900, rows: ["A", "B"], perRow: 10 },
+    {
+      event: concert,
+      name: "VIP",
+      price: 499900,
+      rows: ["A", "B"],
+      perRow: 10,
+    },
     {
       event: concert,
       name: "General",
@@ -77,7 +85,13 @@ async function main() {
       rows: ["C", "D", "E", "F", "G", "H", "I", "J", "K", "L"],
       perRow: 10,
     },
-    { event: conf, name: "Pro", price: 999900, rows: ["A", "B", "C"], perRow: 12 },
+    {
+      event: conf,
+      name: "Pro",
+      price: 999900,
+      rows: ["A", "B", "C"],
+      perRow: 12,
+    },
     {
       event: conf,
       name: "Standard",
@@ -104,10 +118,10 @@ async function main() {
         label: s.label,
         row: s.row,
         number: s.number,
-      }))
+      })),
     );
     console.log(
-      `  ${spec.event.title} / ${spec.name}: ${spec.rows.length * spec.perRow} seats`
+      `  ${spec.event.title} / ${spec.name}: ${spec.rows.length * spec.perRow} seats`,
     );
   }
 

@@ -1,5 +1,8 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
+  boolean,
+  check,
   pgEnum,
   uuid,
   text,
@@ -53,6 +56,7 @@ export const users = pgTable(
     name: text("name"),
     email: varchar("email", { length: 255 }).notNull().unique(),
     image: text("image"),
+    suspended: boolean("suspended").default(false).notNull(),
     role: roleEnum("role").notNull().default("USER"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -70,6 +74,8 @@ export const events = pgTable(
     city: varchar("city", { length: 128 }).notNull().default(""),
     startsAt: timestamp("starts_at").notNull(),
     endsAt: timestamp("ends_at").notNull(),
+    review: varchar("review", { length: 16 }).default("DRAFT").notNull(),
+    reviewNote: text("review_note"),
     status: eventStatusEnum("status").notNull().default("DRAFT"),
     coverImage: text("cover_image"),
     organizerId: uuid("organizer_id")
@@ -79,6 +85,10 @@ export const events = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    check(
+      "publication_requires_review",
+      sql`${t.status} <> 'PUBLISHED' OR ${t.review}='APPROVED'`,
+    ),
     index("events_status_starts_idx").on(t.status, t.startsAt),
     index("events_organizer_idx").on(t.organizerId),
   ],
@@ -207,4 +217,42 @@ export const organizerAccess = pgTable("organizer_access", {
   reason: text("reason").notNull(),
   reviewedBy: uuid("reviewed_by").references(() => users.id),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const activity = pgTable("activity", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  actor: uuid("actor")
+    .notNull()
+    .references(() => users.id),
+  action: text("action").notNull(),
+  subject: text("subject").notNull(),
+  time: timestamp("time").notNull().defaultNow(),
+});
+export const coupons = pgTable(
+  "coupons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id),
+    code: varchar("code", { length: 40 }).notNull(),
+    percent: integer("percent").notNull(),
+    expires: timestamp("expires").notNull(),
+    maxUses: integer("max_uses").notNull(),
+    active: boolean("active").default(true).notNull(),
+  },
+  (t) => [uniqueIndex("coupon_event_code").on(t.eventId, t.code)],
+);
+export const couponUses = pgTable("coupon_uses", {
+  bookingId: uuid("booking_id")
+    .primaryKey()
+    .references(() => bookings.id),
+  couponId: uuid("coupon_id")
+    .notNull()
+    .references(() => coupons.id),
+});
+export const preferences = pgTable("preferences", {
+  id: integer("id").primaryKey(),
+  notice: text("notice").default("").notNull(),
+  applications: boolean("applications").default(true).notNull(),
 });

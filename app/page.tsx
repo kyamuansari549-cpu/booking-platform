@@ -1,7 +1,15 @@
+import { db } from "@/db";
+import { preferences } from "@/db/schema";
 import Link from "next/link";
-export default function Home() {
+export default async function Home() {
+  const [pref] = await db.select().from(preferences).limit(1);
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:py-14">
+      {pref?.notice && (
+        <p className="mb-4 break-words rounded-xl border px-5 py-3">
+          {pref.notice}
+        </p>
+      )}
       <section className="relative isolate overflow-hidden rounded-[2rem] bg-[#112e28] p-7 text-[#faf7eb] sm:p-16">
         <svg
           aria-hidden="true"

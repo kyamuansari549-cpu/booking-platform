@@ -1,5 +1,5 @@
 import { and, eq, ne } from "drizzle-orm";
-import { users, organizerAccess } from "@/db/schema";
+import { activity, preferences, users, organizerAccess } from "@/db/schema";
 import type { Db } from "./holds";
 export function effectiveRole(
   role: typeof users.$inferSelect.role,
@@ -11,6 +11,11 @@ export function effectiveRole(
 export async function applyForAccess(db: Db, userId: string, reason: string) {
   const text = reason.trim();
   if (text.length < 10 || text.length > 500) return;
+  const [pref] = await db
+    .select()
+    .from(preferences)
+    .where(eq(preferences.id, 1));
+  if (pref?.applications === false) return;
   await db
     .insert(organizerAccess)
     .values({ userId, reason: text })
@@ -57,6 +62,11 @@ export async function reviewAccess(
         updatedAt: new Date(),
       })
       .where(eq(users.id, userId));
+    await tx.insert(activity).values({
+      actor: adminId,
+      action: "Organizer · " + decision,
+      subject: target.email,
+    });
     return true;
   });
 }

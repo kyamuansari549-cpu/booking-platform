@@ -1,9 +1,11 @@
 import { couponTotal } from "./coupon";
 import { remainingCapacity, fulfillWaitlist } from "./waitlist";
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, inArray, lt, count } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
   bookings,
+  coupons,
+  couponUses,
   bookingSeats,
   events,
   seats,
@@ -96,11 +98,37 @@ export async function createHold(
       )
         throw new SeatUnavailableError("Seats reserved for the waitlist");
     }
-    const totalAmount = couponTotal(
-      rows.reduce((sum, r) => sum + r.price, 0),
-      eventId,
-      coupon,
-    );
+    const base = rows.reduce((sum, r) => sum + r.price, 0);
+    const code = coupon.trim().toUpperCase();
+    const [discount] = code
+      ? await tx
+          .select()
+          .from(coupons)
+          .where(and(eq(coupons.eventId, eventId), eq(coupons.code, code)))
+          .for("update")
+      : [];
+    let totalAmount = couponTotal(base, eventId, code);
+    if (discount) {
+      const [usage] = await tx
+        .select({ n: count() })
+        .from(couponUses)
+        .innerJoin(bookings, eq(bookings.id, couponUses.bookingId))
+        .where(
+          and(
+            eq(couponUses.couponId, discount.id),
+            inArray(bookings.status, ["PENDING", "CONFIRMED", "REFUNDED"]),
+          ),
+        );
+      if (
+        !discount.active ||
+        discount.expires <= new Date() ||
+        usage.n >= discount.maxUses
+      )
+        throw new SeatUnavailableError(
+          "Inactive, expired or fully used coupon",
+        );
+      totalAmount = Math.round((base * (100 - discount.percent)) / 100);
+    }
     if (totalAmount === null)
       throw new SeatUnavailableError("Invalid or expired coupon");
     const holdExpiresAt = new Date(
@@ -112,6 +140,10 @@ export async function createHold(
       .values({ userId, eventId, totalAmount, holdExpiresAt })
       .returning({ id: bookings.id });
 
+    if (discount)
+      await tx
+        .insert(couponUses)
+        .values({ bookingId: booking.id, couponId: discount.id });
     await tx
       .update(seats)
       .set({ status: "HELD" })

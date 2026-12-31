@@ -1,11 +1,13 @@
+import { z } from "zod";
+import { moderate } from "@/lib/moderation";
 import { applyForAccess } from "@/lib/access";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { events, organizerAccess } from "@/db/schema";
+import { preferences, organizerAccess } from "@/db/schema";
 import { formatDateTime, inr } from "@/lib/format";
 import { getOrganizerOverview } from "@/lib/organizer";
 
@@ -18,24 +20,41 @@ async function requestAccess(form: FormData) {
   revalidatePath("/admin");
 }
 
-async function togglePublish(eventId: string, to: "PUBLISHED" | "DRAFT") {
+async function revise(id: string, version: string, form: FormData) {
   "use server";
-  const session = await auth();
+  const user = (await auth())?.user;
+  if (!user?.id || user.role === "USER") return;
+  const changes = z
+    .object({
+      title: z.string().trim().min(1).max(255),
+      city: z.string().trim().max(128),
+      venue: z.string().trim().min(1).max(255),
+      description: z.string().trim().min(1).max(6000),
+    })
+    .safeParse(Object.fromEntries(form));
+  if (!changes.success) return;
+  await moderate(db, user.id, id, "edit", "", changes.data, version);
+  revalidatePath("/organizer");
+  revalidatePath("/admin");
+}
+async function changeListing(
+  id: string,
+  version: string,
+  action: "submit" | "unpublish",
+) {
+  "use server";
+  const user = (await auth())?.user;
   if (
-    !session?.user.id ||
-    session.user.role === "USER" ||
-    !["PUBLISHED", "DRAFT"].includes(to)
+    !user?.id ||
+    user.role === "USER" ||
+    !["submit", "unpublish"].includes(action)
   )
     return;
-  await db
-    .update(events)
-    .set({ status: to, updatedAt: new Date() })
-    .where(
-      and(eq(events.id, eventId), eq(events.organizerId, session.user.id)),
-    );
+  await moderate(db, user.id, id, action, "", undefined, version);
   revalidatePath("/organizer");
+  revalidatePath("/events");
+  revalidatePath("/admin");
 }
-
 export default async function OrganizerPage() {
   const session = await auth();
   if (!session?.user?.id) {
@@ -45,6 +64,10 @@ export default async function OrganizerPage() {
   }
 
   if (session.user.role === "USER") {
+    const [settings] = await db
+      .select()
+      .from(preferences)
+      .where(eq(preferences.id, 1));
     const [request] = await db
       .select()
       .from(organizerAccess)
@@ -64,6 +87,8 @@ export default async function OrganizerPage() {
             </strong>
             <p className="mt-2 break-words">{request.reason}</p>
           </div>
+        ) : settings?.applications === false ? (
+          <p>Organizer applications are paused.</p>
         ) : (
           <form action={requestAccess}>
             <p>
@@ -157,7 +182,7 @@ export default async function OrganizerPage() {
                           : "bg-red-100 text-red-800 dark:bg-red-950/50 dark:text-red-300"
                     }`}
                   >
-                    {e.status}
+                    {e.status === "DRAFT" ? e.review : e.status}
                   </span>
                   <Link
                     href={`/organizer/events/${e.id}`}
@@ -165,22 +190,72 @@ export default async function OrganizerPage() {
                   >
                     Dashboard
                   </Link>
-                  <form
-                    action={togglePublish.bind(
-                      null,
-                      e.id,
-                      e.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED",
+                  {e.status !== "CANCELLED" &&
+                    e.review !== "PENDING" &&
+                    (e.status === "PUBLISHED" || e.startsAt > new Date()) && (
+                      <form
+                        action={changeListing.bind(
+                          null,
+                          e.id,
+                          e.updatedAt.toISOString(),
+                          e.status === "PUBLISHED" ? "unpublish" : "submit",
+                        )}
+                      >
+                        <button className="rounded-lg border px-3 py-2">
+                          {e.status === "PUBLISHED"
+                            ? "Unpublish"
+                            : "Submit for review"}
+                        </button>
+                      </form>
                     )}
-                  >
-                    <button
-                      type="submit"
-                      className="rounded-full border border-black/15 px-4 py-1.5 text-sm hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/10"
-                    >
-                      {e.status === "PUBLISHED" ? "Unpublish" : "Publish"}
-                    </button>
-                  </form>
                 </div>
               </div>
+              {e.status === "DRAFT" &&
+                e.review !== "PENDING" &&
+                e.startsAt > new Date() && (
+                  <details className="mt-4">
+                    <summary className="cursor-pointer">
+                      Edit and submit for review
+                    </summary>
+                    <form
+                      className="mt-4 grid gap-3"
+                      action={revise.bind(
+                        null,
+                        e.id,
+                        e.updatedAt.toISOString(),
+                      )}
+                    >
+                      {(["title", "city", "venue", "description"] as const).map(
+                        (k) => (
+                          <label key={k} className="capitalize">
+                            {k}
+                            <textarea
+                              className="block w-full rounded-lg border p-2 normal-case"
+                              name={k}
+                              defaultValue={e[k]}
+                              maxLength={
+                                k === "description"
+                                  ? 6000
+                                  : k === "city"
+                                    ? 128
+                                    : 255
+                              }
+                              required={k !== "city"}
+                            />
+                          </label>
+                        ),
+                      )}
+                      <button className="rounded-lg bg-[#caf292] p-3 text-black">
+                        Save and submit
+                      </button>
+                    </form>
+                  </details>
+                )}
+              {e.reviewNote && (
+                <p className="mt-3 text-amber-600">
+                  Admin feedback · {e.reviewNote}
+                </p>
+              )}
               <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
                 <span>
                   <strong className="text-zinc-950 dark:text-zinc-50">

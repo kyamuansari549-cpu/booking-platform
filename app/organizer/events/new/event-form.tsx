@@ -5,7 +5,12 @@ import { createEvent, type CreateEventState } from "./actions";
 
 type TierRow = { name: string; priceInr: string; rows: string; perRow: string };
 
-const emptyTier = (): TierRow => ({ name: "", priceInr: "", rows: "", perRow: "" });
+const emptyTier = (): TierRow => ({
+  name: "",
+  priceInr: "",
+  rows: "",
+  perRow: "",
+});
 
 const inputCls =
   "w-full rounded-lg border border-black/15 bg-transparent px-3 py-2 text-sm dark:border-white/15";
@@ -15,56 +20,90 @@ export function EventForm() {
     { name: "VIP", priceInr: "4999", rows: "A,B", perRow: "10" },
     { name: "General", priceInr: "1499", rows: "C,D,E,F", perRow: "10" },
   ]);
-  const [state, formAction, pending] = useActionState<CreateEventState, FormData>(
-    async (_prev, formData) => {
-      const payload = {
-        title: formData.get("title"),
-        description: formData.get("description"),
-        venue: formData.get("venue"),
-        city: formData.get("city"),
-        startsAt: formData.get("startsAt"),
-        endsAt: formData.get("endsAt"),
-        tiers: tiers.map((t) => ({
-          name: t.name,
-          priceInr: Number(t.priceInr),
-          rows: t.rows,
-          perRow: Number(t.perRow),
-        })),
-      };
-      return createEvent(null, payload);
-    },
-    null
-  );
+  const [state, formAction, pending] = useActionState<
+    CreateEventState,
+    FormData
+  >(async (_prev, formData) => {
+    const payload = {
+      title: formData.get("title"),
+      description: formData.get("description"),
+      venue: formData.get("venue"),
+      city: formData.get("city"),
+      startsAt: formData.get("startsAt"),
+      endsAt: formData.get("endsAt"),
+      tiers: tiers.map((t) => ({
+        name: t.name,
+        priceInr: Number(t.priceInr),
+        rows: t.rows,
+        perRow: Number(t.perRow),
+      })),
+    };
+    return createEvent(null, payload);
+  }, null);
 
   const setTier = (i: number, patch: Partial<TierRow>) =>
-    setTiers((prev) => prev.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
+    setTiers((prev) =>
+      prev.map((t, idx) => (idx === i ? { ...t, ...patch } : t)),
+    );
 
   return (
     <form action={formAction} className="mt-8 max-w-2xl space-y-6">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block sm:col-span-2">
           <span className="text-sm font-medium">Event title</span>
-          <input name="title" required minLength={3} className={inputCls} placeholder="Neon Nights — Live in Concert" />
+          <input
+            name="title"
+            required
+            minLength={3}
+            className={inputCls}
+            placeholder="Neon Nights — Live in Concert"
+          />
         </label>
         <label className="block sm:col-span-2">
           <span className="text-sm font-medium">Description</span>
-          <textarea name="description" required minLength={10} rows={3} className={inputCls} />
+          <textarea
+            name="description"
+            required
+            minLength={10}
+            rows={3}
+            className={inputCls}
+          />
         </label>
         <label className="block">
           <span className="text-sm font-medium">Venue</span>
-          <input name="venue" required className={inputCls} placeholder="Phoenix Arena" />
+          <input
+            name="venue"
+            required
+            className={inputCls}
+            placeholder="Phoenix Arena"
+          />
         </label>
         <label className="block">
           <span className="text-sm font-medium">City</span>
-          <input name="city" required className={inputCls} placeholder="Bengaluru" />
+          <input
+            name="city"
+            required
+            className={inputCls}
+            placeholder="Bengaluru"
+          />
         </label>
         <label className="block">
           <span className="text-sm font-medium">Starts at</span>
-          <input name="startsAt" type="datetime-local" required className={inputCls} />
+          <input
+            name="startsAt"
+            type="datetime-local"
+            required
+            className={inputCls}
+          />
         </label>
         <label className="block">
           <span className="text-sm font-medium">Ends at</span>
-          <input name="endsAt" type="datetime-local" required className={inputCls} />
+          <input
+            name="endsAt"
+            type="datetime-local"
+            required
+            className={inputCls}
+          />
         </label>
       </div>
 
@@ -81,27 +120,60 @@ export function EventForm() {
         </div>
         <div className="mt-3 space-y-4">
           {tiers.map((t, i) => (
-            <div key={i} className="rounded-xl border border-black/10 p-4 dark:border-white/10">
+            <div
+              key={i}
+              className="rounded-xl border border-black/10 p-4 dark:border-white/10"
+            >
               <div className="grid gap-3 sm:grid-cols-4">
                 <label className="block">
                   <span className="text-xs text-zinc-500">Tier name</span>
-                  <input value={t.name} onChange={(e) => setTier(i, { name: e.target.value })} className={inputCls} placeholder="VIP" />
+                  <input
+                    value={t.name}
+                    onChange={(e) => setTier(i, { name: e.target.value })}
+                    className={inputCls}
+                    placeholder="VIP"
+                  />
                 </label>
                 <label className="block">
                   <span className="text-xs text-zinc-500">Price (₹)</span>
-                  <input value={t.priceInr} onChange={(e) => setTier(i, { priceInr: e.target.value })} inputMode="decimal" className={inputCls} placeholder="1499" />
+                  <input
+                    value={t.priceInr}
+                    onChange={(e) => setTier(i, { priceInr: e.target.value })}
+                    inputMode="decimal"
+                    className={inputCls}
+                    placeholder="1499"
+                  />
                 </label>
                 <label className="block">
-                  <span className="text-xs text-zinc-500">Rows (comma-separated)</span>
-                  <input value={t.rows} onChange={(e) => setTier(i, { rows: e.target.value })} className={inputCls} placeholder="A,B,C" />
+                  <span className="text-xs text-zinc-500">
+                    Rows (comma-separated)
+                  </span>
+                  <input
+                    value={t.rows}
+                    onChange={(e) => setTier(i, { rows: e.target.value })}
+                    className={inputCls}
+                    placeholder="A,B,C"
+                  />
                 </label>
                 <label className="block">
                   <span className="text-xs text-zinc-500">Seats per row</span>
-                  <input value={t.perRow} onChange={(e) => setTier(i, { perRow: e.target.value })} inputMode="numeric" className={inputCls} placeholder="10" />
+                  <input
+                    value={t.perRow}
+                    onChange={(e) => setTier(i, { perRow: e.target.value })}
+                    inputMode="numeric"
+                    className={inputCls}
+                    placeholder="10"
+                  />
                 </label>
               </div>
               {tiers.length > 1 && (
-                <button type="button" onClick={() => setTiers((p) => p.filter((_, idx) => idx !== i))} className="mt-2 text-xs text-red-600 underline dark:text-red-400">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTiers((p) => p.filter((_, idx) => idx !== i))
+                  }
+                  className="mt-2 text-xs text-red-600 underline dark:text-red-400"
+                >
                   Remove tier
                 </button>
               )}
@@ -109,7 +181,8 @@ export function EventForm() {
           ))}
         </div>
         <p className="mt-2 text-xs text-zinc-500">
-          Seats are auto-generated as labels like A-1, A-2… The event is created as a draft; publish it from the organizer dashboard.
+          Seats are auto-generated as labels like A-1, A-2… The event is created
+          as a draft; submit it for admin review from your dashboard.
         </p>
       </div>
 

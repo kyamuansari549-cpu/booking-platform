@@ -1,3 +1,4 @@
+import { moderate, suspend } from "@/lib/moderation";
 import { applyForAccess, reviewAccess, effectiveRole } from "@/lib/access";
 /**
  * Tests for organizer analytics + operations against PGlite.
@@ -49,13 +50,13 @@ async function confirm(db: Db, bookingId: string, amount: number, tag: string) {
 }
 
 async function main() {
-  const sql = readFileSync("db/migrations/0000_wet_dorian_gray.sql", "utf8");
-  await pg.exec(sql);
-  const sql1 = readFileSync("db/migrations/0001_add_checked_in_at.sql", "utf8");
-  await pg.exec(sql1);
-  await pg.exec(
-    readFileSync("db/migrations/0002_organizer_access.sql", "utf8"),
-  );
+  for (const name of [
+    "0000_wet_dorian_gray",
+    "0001_add_checked_in_at",
+    "0002_organizer_access",
+    "0003_moderation",
+  ])
+    await pg.exec(readFileSync("db/migrations/" + name + ".sql", "utf8"));
 
   const [org] = await tdb
     .insert(schema.users)
@@ -111,6 +112,7 @@ async function main() {
       startsAt: new Date(Date.now() + 86400000),
       endsAt: new Date(Date.now() + 90000000),
       status: "PUBLISHED",
+      review: "APPROVED",
       organizerId: org.id,
     })
     .returning();
@@ -254,7 +256,84 @@ async function main() {
   ok("revenue drops after refund", stats3.revenue === 40000);
   ok("sold drops after refund", stats3.sold === 2);
 
-  console.log(`\nAll ${passed} organizer tests passed.`);
+  await applyForAccess(db, org.id, "Test organization");
+  await reviewAccess(db, admin.id, org.id, "APPROVED");
+  ok("owner may withdraw", await moderate(db, org.id, event.id, "unpublish"));
+  ok(
+    "direct publish fails database constraint",
+    await tdb
+      .update(schema.events)
+      .set({ status: "PUBLISHED" })
+      .where(eq(schema.events.id, event.id))
+      .then(
+        () => false,
+        () => true,
+      ),
+  );
+  ok(
+    "unrelated account blocked",
+    !(await moderate(db, buyer.id, event.id, "submit")),
+  );
+  ok("owner can submit", await moderate(db, org.id, event.id, "submit"));
+  ok(
+    "organizer cannot approve",
+    !(await moderate(db, org.id, event.id, "approve")),
+  );
+  ok(
+    "review needs reason",
+    !(await moderate(db, admin.id, event.id, "reject")),
+  );
+  ok(
+    "reject returns feedback",
+    await moderate(db, admin.id, event.id, "reject", "Venue missing"),
+  );
+  ok(
+    "rejection cannot publish",
+    !(await moderate(db, admin.id, event.id, "approve")),
+  );
+  const revision = {
+    title: "Revised",
+    description: "Updated",
+    city: "Mumbai",
+    venue: "Main hall",
+  };
+  ok(
+    "outsider cannot edit",
+    !(await moderate(db, buyer.id, event.id, "edit", "", revision)),
+  );
+  ok(
+    "revise and resubmit",
+    await moderate(db, org.id, event.id, "edit", "", revision),
+  );
+  ok(
+    "pending version protected",
+    !(await moderate(db, org.id, event.id, "edit", "", revision)),
+  );
+  ok("no self suspension", !(await suspend(db, admin.id, admin.id, true)));
+  ok("suspend", await suspend(db, admin.id, org.id, true));
+  ok(
+    "suspended host blocked",
+    !(await moderate(db, admin.id, event.id, "approve")),
+  );
+  ok("restore", await suspend(db, admin.id, org.id, false));
+  ok(
+    "stale version blocked",
+    !(await moderate(
+      db,
+      admin.id,
+      event.id,
+      "approve",
+      "",
+      undefined,
+      "stale",
+    )),
+  );
+  ok("admin publishes", await moderate(db, admin.id, event.id, "approve"));
+  ok(
+    "duplicate approval rejected",
+    !(await moderate(db, admin.id, event.id, "approve")),
+  );
+  console.log("All " + passed + " organizer tests passed.");
   await pg.close();
 }
 

@@ -26,7 +26,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // Upsert the user row on every sign in so our domain tables can FK to it.
     async signIn({ user, profile }) {
       if (!user.email || profile?.email_verified !== true) return false;
-      await db
+      const [account] = await db
         .insert(users)
         .values({
           email: user.email,
@@ -40,8 +40,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             image: user.image ?? null,
             updatedAt: new Date(),
           },
-        });
-      return true;
+        })
+        .returning({ suspended: users.suspended });
+      return !account.suspended;
     },
     async jwt({ token }) {
       // Sync id/role from the DB on every call so role changes
@@ -53,6 +54,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const [row] = await db
           .select({
             id: users.id,
+            suspended: users.suspended,
             role: users.role,
             approval: organizerAccess.status,
           })
@@ -60,6 +62,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .leftJoin(organizerAccess, eq(organizerAccess.userId, users.id))
           .where(eq(users.email, email))
           .limit(1);
+        if (!row || row.suspended) return null;
         if (row) {
           token.uid = row.id;
           token.role = effectiveRole(row.role, row.approval);

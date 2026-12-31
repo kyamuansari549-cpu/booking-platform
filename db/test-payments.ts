@@ -43,6 +43,8 @@ async function main() {
   await pg.exec(sql);
   const sql1 = readFileSync("db/migrations/0001_add_checked_in_at.sql", "utf8");
   await pg.exec(sql1);
+  for (const name of ["0002_organizer_access", "0003_moderation"])
+    await pg.exec(readFileSync("db/migrations/" + name + ".sql", "utf8"));
 
   // ---- fixture: event with one tier, 2 seats ----
   const [owner] = await tdb
@@ -71,6 +73,7 @@ async function main() {
       startsAt: new Date(Date.now() + 86400000),
       endsAt: new Date(Date.now() + 90000000),
       status: "PUBLISHED",
+      review: "APPROVED",
       organizerId: owner.id,
     })
     .returning();
