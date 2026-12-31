@@ -1,3 +1,5 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { bookings, payments, users } from "@/db/schema";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
@@ -68,12 +70,26 @@ export default async function OrganizerEventPage({
   const { id } = await params;
   const session = await auth();
   if (!session?.user?.id) {
-    redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent(`/organizer/events/${id}`)}`);
+    redirect(
+      `/api/auth/signin?callbackUrl=${encodeURIComponent(`/organizer/events/${id}`)}`,
+    );
   }
 
   const event = await getOrganizerEvent(db, session.user.id, id);
   if (!event) notFound();
 
+  const pendingRefunds = await db
+    .select({ id: bookings.id, email: users.email, amount: payments.amount })
+    .from(bookings)
+    .innerJoin(payments, eq(payments.bookingId, bookings.id))
+    .innerJoin(users, eq(users.id, bookings.userId))
+    .where(
+      and(
+        eq(bookings.eventId, event.id),
+        inArray(bookings.status, ["EXPIRED", "CANCELLED"]),
+        eq(payments.status, "CAPTURED"),
+      ),
+    );
   const [stats, sales, attendees] = await Promise.all([
     getEventStats(db, event.id),
     getSalesOverTime(db, event.id),
@@ -103,14 +119,17 @@ export default async function OrganizerEventPage({
       {/* Stat cards */}
       <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <StatCard label="Revenue" value={inr(stats.revenue)} />
-        <StatCard label="Tickets sold" value={`${stats.sold}/${stats.capacity}`} />
-        <StatCard label="Occupancy" value={`${stats.occupancyPct}%`} />
-        <StatCard label="Checked in" value={`${stats.checkedIn}/${stats.sold}`} />
-        <StatCard label="On hold" value={String(stats.held)} />
         <StatCard
-          label="Waitlist"
-          value={`${stats.waitlistWaiting} waiting`}
+          label="Tickets sold"
+          value={`${stats.sold}/${stats.capacity}`}
         />
+        <StatCard label="Occupancy" value={`${stats.occupancyPct}%`} />
+        <StatCard
+          label="Checked in"
+          value={`${stats.checkedIn}/${stats.sold}`}
+        />
+        <StatCard label="On hold" value={String(stats.held)} />
+        <StatCard label="Waitlist" value={`${stats.waitlistWaiting} waiting`} />
       </div>
 
       {/* Per-tier breakdown */}
@@ -173,6 +192,20 @@ export default async function OrganizerEventPage({
         )}
       </div>
 
+      {pendingRefunds.length > 0 && (
+        <section className="my-6 rounded-xl border border-amber-500 p-5">
+          <h2>Captured payments awaiting refund</h2>
+          {pendingRefunds.map((r) => (
+            <div
+              key={r.id}
+              className="flex flex-wrap justify-between gap-3 py-2"
+            >
+              {r.email} {inr(r.amount)}{" "}
+              <OrganizerRefundButton bookingId={r.id} />
+            </div>
+          ))}
+        </section>
+      )}
       {/* Attendees */}
       <h2 className="mt-12 text-xl font-semibold">
         Attendees{" "}

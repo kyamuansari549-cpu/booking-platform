@@ -1,12 +1,8 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { bookings, payments } from "@/db/schema";
-import {
-  confirmBookingPayment,
-  failBookingPayment,
-  recordCapturedPayment,
-} from "@/lib/payments";
+import { payments } from "@/db/schema";
+import { confirmBookingPayment, failBookingPayment } from "@/lib/payments";
 import { verifyWebhookSignature } from "@/lib/razorpay";
 
 type RazorpayWebhookEvent = {
@@ -57,26 +53,13 @@ export async function POST(req: Request) {
 
   try {
     if (evt.event === "payment.captured") {
-      const [b] = await db
-        .select({ status: bookings.status })
-        .from(bookings)
-        .where(eq(bookings.id, payment.bookingId))
-        .limit(1);
-      if (b?.status === "PENDING") {
-        await confirmBookingPayment(db, payment.bookingId, entity.id);
-      } else {
-        // Late capture after the hold lapsed: record the money so the
-        // organizer can refund it. Seats stay released. recordCapturedPayment
-        // never overwrites a REFUNDED row, so replays are safe.
-        await recordCapturedPayment(db, payment.bookingId, entity.id);
-      }
+      await confirmBookingPayment(db, payment.bookingId, entity.id);
     } else if (evt.event === "payment.failed") {
       await failBookingPayment(db, payment.bookingId);
     }
   } catch (e) {
-    // Log-and-ack: Razorpay retries webhooks, and our confirm path is
-    // idempotent, so a retry is safe. Never 500 on a signature-valid event.
     console.error("webhook handling failed:", e);
+    return NextResponse.json({ ok: false }, { status: 503 });
   }
 
   return NextResponse.json({ ok: true });

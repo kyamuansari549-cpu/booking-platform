@@ -26,10 +26,7 @@ import {
   joinWaitlist,
   leaveWaitlist,
 } from "@/lib/waitlist";
-import {
-  verifyPaymentSignature,
-  verifyWebhookSignature,
-} from "@/lib/razorpay";
+import { verifyPaymentSignature, verifyWebhookSignature } from "@/lib/razorpay";
 
 const pg = new PGlite();
 const tdb = drizzle(pg, { schema });
@@ -95,7 +92,7 @@ async function main() {
         label,
         row: "B",
         number: i + 1,
-      }))
+      })),
     )
     .returning({ id: schema.seats.id });
   const [s1, s2] = seatRows.map((s) => s.id);
@@ -107,21 +104,46 @@ async function main() {
     .createHmac("sha256", TEST_SECRET)
     .update(`${orderId}|${paymentId}`)
     .digest("hex");
-  ok("valid payment signature verifies", verifyPaymentSignature(orderId, paymentId, sig, TEST_SECRET));
+  ok(
+    "valid payment signature verifies",
+    verifyPaymentSignature(orderId, paymentId, sig, TEST_SECRET),
+  );
   ok(
     "tampered payment signature rejected",
-    !verifyPaymentSignature(orderId, paymentId, sig.slice(0, -1) + "0", TEST_SECRET)
+    !verifyPaymentSignature(
+      orderId,
+      paymentId,
+      sig.slice(0, -1) + "0",
+      TEST_SECRET,
+    ),
   );
   const rawBody = JSON.stringify({ event: "payment.captured" });
-  const wsig = crypto.createHmac("sha256", TEST_SECRET).update(rawBody).digest("hex");
-  ok("valid webhook signature verifies", verifyWebhookSignature(rawBody, wsig, TEST_SECRET));
-  ok("tampered webhook signature rejected", !verifyWebhookSignature(rawBody, "deadbeef", TEST_SECRET));
+  const wsig = crypto
+    .createHmac("sha256", TEST_SECRET)
+    .update(rawBody)
+    .digest("hex");
+  ok(
+    "valid webhook signature verifies",
+    verifyWebhookSignature(rawBody, wsig, TEST_SECRET),
+  );
+  ok(
+    "tampered webhook signature rejected",
+    !verifyWebhookSignature(rawBody, "deadbeef", TEST_SECRET),
+  );
 
   // ---- 2. hold + confirm ----
   const hold = await createHold(db, buyer.id, event.id, [s1, s2]);
-  const p1 = await ensurePaymentForBooking(db, hold.bookingId, hold.totalAmount);
+  const p1 = await ensurePaymentForBooking(
+    db,
+    hold.bookingId,
+    hold.totalAmount,
+  );
   ok("payment row created in CREATED", p1.status === "CREATED");
-  const p1again = await ensurePaymentForBooking(db, hold.bookingId, hold.totalAmount);
+  const p1again = await ensurePaymentForBooking(
+    db,
+    hold.bookingId,
+    hold.totalAmount,
+  );
   ok("ensurePaymentForBooking idempotent", p1again.id === p1.id);
   await tdb
     .update(schema.payments)
@@ -130,17 +152,35 @@ async function main() {
 
   const res1 = await confirmBookingPayment(db, hold.bookingId, paymentId);
   ok("confirm returns confirmed", res1 === "confirmed");
-  const [b1] = await tdb.select().from(schema.bookings).where(eq(schema.bookings.id, hold.bookingId));
+  const [b1] = await tdb
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, hold.bookingId));
   ok("booking CONFIRMED", b1.status === "CONFIRMED");
-  const [pay1] = await tdb.select().from(schema.payments).where(eq(schema.payments.id, p1.id));
-  ok("payment CAPTURED with provider id", pay1.status === "CAPTURED" && pay1.providerPaymentId === paymentId);
-  const soldSeats = await tdb.select({ status: schema.seats.status }).from(schema.seats).where(eq(schema.seats.tierId, tier.id));
-  ok("seats SOLD", soldSeats.every((s) => s.status === "SOLD"));
+  const [pay1] = await tdb
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, p1.id));
+  ok(
+    "payment CAPTURED with provider id",
+    pay1.status === "CAPTURED" && pay1.providerPaymentId === paymentId,
+  );
+  const soldSeats = await tdb
+    .select({ status: schema.seats.status })
+    .from(schema.seats)
+    .where(eq(schema.seats.tierId, tier.id));
+  ok(
+    "seats SOLD",
+    soldSeats.every((s) => s.status === "SOLD"),
+  );
 
   // ---- 3. webhook replay is idempotent ----
   const res2 = await confirmBookingPayment(db, hold.bookingId, paymentId);
   ok("replay confirm returns already", res2 === "already");
-  const [pay1b] = await tdb.select().from(schema.payments).where(eq(schema.payments.id, p1.id));
+  const [pay1b] = await tdb
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, p1.id));
   ok("replay does not duplicate state", pay1b.status === "CAPTURED");
 
   // ---- 4. waitlist join ordering ----
@@ -182,23 +222,49 @@ async function main() {
     ok("refund called with full amount", amt === hold.totalAmount);
     return "rfnd_test789";
   };
-  const { refundId } = await refundBooking(db, hold.bookingId, buyer.id, fakeRefund);
+  const { refundId } = await refundBooking(
+    db,
+    hold.bookingId,
+    buyer.id,
+    fakeRefund,
+  );
   ok("refund returns refund id", refundId === "rfnd_test789");
-  const [b2] = await tdb.select().from(schema.bookings).where(eq(schema.bookings.id, hold.bookingId));
+  const [b2] = await tdb
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, hold.bookingId));
   ok("booking REFUNDED", b2.status === "REFUNDED");
-  const [pay2] = await tdb.select().from(schema.payments).where(eq(schema.payments.id, p1.id));
+  const [pay2] = await tdb
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, p1.id));
   ok("payment REFUNDED", pay2.status === "REFUNDED");
-  const freeSeats = await tdb.select({ status: schema.seats.status }).from(schema.seats).where(eq(schema.seats.tierId, tier.id));
-  ok("seats AVAILABLE after refund", freeSeats.every((s) => s.status === "AVAILABLE"));
-  const [offered1] = await tdb.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.id, e1.id));
+  const freeSeats = await tdb
+    .select({ status: schema.seats.status })
+    .from(schema.seats)
+    .where(eq(schema.seats.tierId, tier.id));
+  ok(
+    "seats AVAILABLE after refund",
+    freeSeats.every((s) => s.status === "AVAILABLE"),
+  );
+  const [offered1] = await tdb
+    .select()
+    .from(schema.waitlistEntries)
+    .where(eq(schema.waitlistEntries.id, e1.id));
   ok("first waiter OFFERED after refund", offered1.status === "OFFERED");
-  const [stillWaiting] = await tdb.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.id, e2.id));
+  const [stillWaiting] = await tdb
+    .select()
+    .from(schema.waitlistEntries)
+    .where(eq(schema.waitlistEntries.id, e2.id));
   ok("second waiter still WAITING", stillWaiting.status === "WAITING");
 
   // ---- 6. offer claim: waiter holds seats → ACCEPTED ----
   const claimHold = await createHold(db, w1.id, event.id, [s1]);
   await acceptWaitlistOffer(db, w1.id, event.id);
-  const [claimed] = await tdb.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.id, e1.id));
+  const [claimed] = await tdb
+    .select()
+    .from(schema.waitlistEntries)
+    .where(eq(schema.waitlistEntries.id, e1.id));
   ok("claimed offer ACCEPTED", claimed.status === "ACCEPTED");
   void claimHold;
 
@@ -213,14 +279,20 @@ async function main() {
     .where(eq(schema.waitlistEntries.id, e2.id));
   const expiredCount = await expireStaleOffers(db);
   ok("stale offer expired", expiredCount === 1);
-  const [expiredEntry] = await tdb.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.id, e2.id));
+  const [expiredEntry] = await tdb
+    .select()
+    .from(schema.waitlistEntries)
+    .where(eq(schema.waitlistEntries.id, e2.id));
   ok("entry marked EXPIRED", expiredEntry.status === "EXPIRED");
 
   // ---- 8. leave waitlist ----
   const e3 = await joinWaitlist(db, w2.id, event.id, tier.id, 1);
   const left = await leaveWaitlist(db, w2.id, e3.id);
   ok("leave waitlist works", left);
-  const [gone] = await tdb.select().from(schema.waitlistEntries).where(eq(schema.waitlistEntries.id, e3.id));
+  const [gone] = await tdb
+    .select()
+    .from(schema.waitlistEntries)
+    .where(eq(schema.waitlistEntries.id, e3.id));
   ok("entry deleted", !gone);
 
   // ---- 9. fail path: failed payment releases the hold ----
@@ -235,9 +307,15 @@ async function main() {
   const hold3 = await createHold(db, buyer.id, event.id, [vipSeat.id]);
   await ensurePaymentForBooking(db, hold3.bookingId, hold3.totalAmount);
   await failBookingPayment(db, hold3.bookingId);
-  const [b3] = await tdb.select().from(schema.bookings).where(eq(schema.bookings.id, hold3.bookingId));
+  const [b3] = await tdb
+    .select()
+    .from(schema.bookings)
+    .where(eq(schema.bookings.id, hold3.bookingId));
   ok("failed payment → booking CANCELLED", b3.status === "CANCELLED");
-  const [vipAfter] = await tdb.select({ status: schema.seats.status }).from(schema.seats).where(eq(schema.seats.id, vipSeat.id));
+  const [vipAfter] = await tdb
+    .select({ status: schema.seats.status })
+    .from(schema.seats)
+    .where(eq(schema.seats.id, vipSeat.id));
   ok("failed payment → seat AVAILABLE", vipAfter.status === "AVAILABLE");
 
   // ---- 10. late capture: hold expires, then payment.captured arrives ----
@@ -250,7 +328,11 @@ async function main() {
     .values({ tierId: tier3.id, label: "L-1", row: "L", number: 1 })
     .returning({ id: schema.seats.id });
   const hold4 = await createHold(db, buyer.id, event.id, [lateSeat.id]);
-  const lp = await ensurePaymentForBooking(db, hold4.bookingId, hold4.totalAmount);
+  const lp = await ensurePaymentForBooking(
+    db,
+    hold4.bookingId,
+    hold4.totalAmount,
+  );
   await tdb
     .update(schema.bookings)
     .set({ holdExpiresAt: new Date(Date.now() - 1000) })
@@ -259,20 +341,73 @@ async function main() {
   ok("lapsed hold reads EXPIRED", expiredView?.status === "EXPIRED");
   // webhook logic: booking not PENDING → record, don't re-sell
   await recordCapturedPayment(db, hold4.bookingId, "pay_late999");
-  const [latePay] = await tdb.select().from(schema.payments).where(eq(schema.payments.id, lp.id));
-  ok("late capture recorded CAPTURED", latePay.status === "CAPTURED" && latePay.providerPaymentId === "pay_late999");
+  const [latePay] = await tdb
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, lp.id));
+  ok(
+    "late capture recorded CAPTURED",
+    latePay.status === "CAPTURED" &&
+      latePay.providerPaymentId === "pay_late999",
+  );
   const [lateSeatRow] = await tdb
     .select({ status: schema.seats.status })
     .from(schema.seats)
     .where(eq(schema.seats.id, lateSeat.id));
-  ok("late capture does not re-sell released seat", lateSeatRow.status === "AVAILABLE");
+  ok(
+    "late capture does not re-sell released seat",
+    lateSeatRow.status === "AVAILABLE",
+  );
+  const { refundBookingAsOrganizer } = await import("../lib/payments");
+  const retry = await createHold(db, w2.id, event.id, [vipSeat.id]);
+  await failBookingPayment(db, hold3.bookingId);
+  const [seat] = await tdb
+    .select()
+    .from(schema.seats)
+    .where(eq(schema.seats.id, vipSeat.id));
+  ok("failure replay preserves newer hold", seat.status === "HELD");
+  await ensurePaymentForBooking(db, retry.bookingId, retry.totalAmount);
+  await tdb
+    .update(schema.bookings)
+    .set({ holdExpiresAt: new Date(Date.now() - 60000) })
+    .where(eq(schema.bookings.id, retry.bookingId));
+  ok(
+    "elapsed hold cannot confirm",
+    (await confirmBookingPayment(db, retry.bookingId, "p_re")) === "late",
+  );
+  await createHold(db, w2.id, event.id, [lateSeat.id]);
+  await refundBookingAsOrganizer(
+    db,
+    owner.id,
+    hold4.bookingId,
+    async () => "late_refund",
+  );
+  const [held] = await tdb
+    .select()
+    .from(schema.seats)
+    .where(eq(schema.seats.id, lateSeat.id));
+  ok("late refund leaves new hold alone", held.status === "HELD");
+  await tdb
+    .update(schema.events)
+    .set({ status: "DRAFT" })
+    .where(eq(schema.events.id, event.id));
+  ok(
+    "draft rejected",
+    await createHold(db, buyer.id, event.id, [vipSeat.id]).then(
+      () => false,
+      () => true,
+    ),
+  );
   // replay/overwrite safety: never clobber a REFUNDED row
-  await tdb.update(schema.payments).set({ status: "REFUNDED" }).where(eq(schema.payments.id, lp.id));
   await recordCapturedPayment(db, hold4.bookingId, "pay_late000");
-  const [latePay2] = await tdb.select().from(schema.payments).where(eq(schema.payments.id, lp.id));
+  const [latePay2] = await tdb
+    .select()
+    .from(schema.payments)
+    .where(eq(schema.payments.id, lp.id));
   ok(
     "recordCapturedPayment does not overwrite REFUNDED",
-    latePay2.status === "REFUNDED" && latePay2.providerPaymentId === "pay_late999"
+    latePay2.status === "REFUNDED" &&
+      latePay2.providerPaymentId === "pay_late999",
   );
 
   console.log(`\nAll ${passed} payment/waitlist tests passed.`);

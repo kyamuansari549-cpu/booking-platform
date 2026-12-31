@@ -5,15 +5,8 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { payments } from "@/db/schema";
 import { getBookingForUser } from "@/lib/holds";
-import {
-  confirmBookingPayment,
-  recordCapturedPayment,
-} from "@/lib/payments";
-import {
-  createRazorpayRefund,
-  PaymentsNotConfiguredError,
-  verifyPaymentSignature,
-} from "@/lib/razorpay";
+import { confirmBookingPayment } from "@/lib/payments";
+import { getRazorpayClient, verifyPaymentSignature } from "@/lib/razorpay";
 
 const schema = z.object({
   bookingId: z.string().uuid(),
@@ -36,11 +29,19 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
-  const { bookingId, razorpay_order_id, razorpay_payment_id, razorpay_signature } =
-    parsed.data;
+  const {
+    bookingId,
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature,
+  } = parsed.data;
 
   if (
-    !verifyPaymentSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)
+    !verifyPaymentSignature(
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    )
   ) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
@@ -51,43 +52,38 @@ export async function POST(req: Request) {
     .where(eq(payments.providerOrderId, razorpay_order_id))
     .limit(1);
   if (!payment || payment.bookingId !== bookingId) {
-    return NextResponse.json({ error: "Order not recognized" }, { status: 404 });
-  }
-
-  // If the hold lapsed while the user was paying, the money may still have
-  // been captured — record it and refund automatically instead of losing it.
-  const booking = await getBookingForUser(db, session.user.id, bookingId);
-  if (!booking || booking.status !== "PENDING") {
-    await recordCapturedPayment(db, bookingId, razorpay_payment_id);
-    try {
-      await createRazorpayRefund(razorpay_payment_id, payment.amount);
-      await db
-        .update(payments)
-        .set({ status: "REFUNDED", updatedAt: new Date() })
-        .where(eq(payments.id, payment.id));
-      return NextResponse.json(
-        { error: "Hold expired before payment completed — amount refunded automatically", refunded: true },
-        { status: 410 }
-      );
-    } catch (e) {
-      if (!(e instanceof PaymentsNotConfiguredError)) {
-        console.error("auto-refund failed:", e);
-      }
-      return NextResponse.json(
-        { error: "Hold expired after payment was captured — contact support for a refund" },
-        { status: 410 }
-      );
-    }
-  }
-
-  try {
-    await confirmBookingPayment(db, bookingId, razorpay_payment_id);
-  } catch (e) {
     return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Confirmation failed" },
-      { status: 409 }
+      { error: "Order not recognized" },
+      { status: 404 },
     );
   }
 
+  const booking = await getBookingForUser(db, session.user.id, bookingId);
+  if (!booking)
+    return NextResponse.json({ error: "Booking unavailable" }, { status: 404 });
+  const charge = await getRazorpayClient().payments.fetch(razorpay_payment_id);
+  if (
+    charge.order_id !== razorpay_order_id ||
+    charge.currency !== "INR" ||
+    Number(charge.amount) !== payment.amount ||
+    charge.status !== "captured"
+  )
+    return NextResponse.json(
+      {
+        error:
+          "Awaiting payment confirmation. Check My Bookings before retrying.",
+      },
+      { status: 409 },
+    );
+  const result = await confirmBookingPayment(
+    db,
+    bookingId,
+    razorpay_payment_id,
+  );
+  if (result === "late")
+    return NextResponse.json(
+      { error: "Booking closed. Contact the organizer for refund status." },
+      { status: 410 },
+    );
   return NextResponse.json({ ok: true });
 }

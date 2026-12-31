@@ -1,11 +1,5 @@
 import { and, eq, inArray, type SQL } from "drizzle-orm";
-import {
-  bookings,
-  bookingSeats,
-  events,
-  payments,
-  seats,
-} from "@/db/schema";
+import { bookings, bookingSeats, events, payments, seats } from "@/db/schema";
 import type { Db } from "./holds";
 import { redis } from "./redis";
 import { createRazorpayRefund, PaymentsNotConfiguredError } from "./razorpay";
@@ -17,7 +11,7 @@ import { fulfillWaitlist } from "./waitlist";
 export async function ensurePaymentForBooking(
   db: Db,
   bookingId: string,
-  amountPaise: number
+  amountPaise: number,
 ) {
   const [existing] = await db
     .select()
@@ -42,33 +36,34 @@ export async function ensurePaymentForBooking(
 export async function confirmBookingPayment(
   db: Db,
   bookingId: string,
-  providerPaymentId: string
-): Promise<"confirmed" | "already"> {
+  providerPaymentId: string,
+): Promise<"confirmed" | "already" | "late"> {
   return db.transaction(async (tx) => {
     const t = tx as unknown as Db;
 
+    const [active] = await t
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, bookingId))
+      .for("update");
+    if (!active) throw new Error("Unknown booking");
     const [payment] = await t
       .select()
       .from(payments)
       .where(eq(payments.bookingId, bookingId))
       .limit(1);
     if (!payment) throw new Error("Payment row not found");
-    if (payment.status === "CAPTURED") return "already";
-    if (payment.status !== "CREATED" && payment.status !== "AUTHORIZED") {
-      throw new Error(`Cannot confirm payment in status ${payment.status}`);
+    if (payment.status === "REFUNDED") return "late";
+    if (payment.status === "CAPTURED")
+      return active.status === "CONFIRMED" ? "already" : "late";
+    const late =
+      active.status !== "PENDING" ||
+      !active.holdExpiresAt ||
+      active.holdExpiresAt <= new Date();
+    if (late && active.status !== "PENDING") {
+      await recordCapturedPayment(t, bookingId, providerPaymentId);
+      return "late";
     }
-
-    const [booking] = await t
-      .select({ id: bookings.id, status: bookings.status })
-      .from(bookings)
-      .where(eq(bookings.id, bookingId))
-      .for("update")
-      .limit(1);
-    if (!booking) throw new Error("Booking not found");
-    if (booking.status !== "PENDING") {
-      throw new Error(`Cannot confirm booking in status ${booking.status}`);
-    }
-
     const links = await t
       .select({ seatId: bookingSeats.seatId })
       .from(bookingSeats)
@@ -86,14 +81,17 @@ export async function confirmBookingPayment(
 
     await t
       .update(bookings)
-      .set({ status: "CONFIRMED", updatedAt: new Date() })
+      .set({ status: late ? "EXPIRED" : "CONFIRMED", updatedAt: new Date() })
       .where(eq(bookings.id, bookingId));
 
     if (seatIds.length > 0) {
-      await t
+      const changed = await t
         .update(seats)
-        .set({ status: "SOLD" })
-        .where(and(inArray(seats.id, seatIds), eq(seats.status, "HELD")));
+        .set({ status: late ? "AVAILABLE" : "SOLD" })
+        .where(and(inArray(seats.id, seatIds), eq(seats.status, "HELD")))
+        .returning({ id: seats.id });
+      if (changed.length !== seatIds.length)
+        throw new Error("Hold no longer valid");
     }
 
     if (redis && seatIds.length > 0) {
@@ -104,20 +102,20 @@ export async function confirmBookingPayment(
       }
     }
 
-    return "confirmed";
+    return late ? "late" : "confirmed";
   });
 }
 
 /**
  * Record that money was captured for a booking whose hold already lapsed.
- * Only touches payments still in CREATED/AUTHORIZED — never overwrites a
+ * Includes failed attempts followed by capture — never overwrites a
  * REFUNDED or already-CAPTURED row (webhook replays are safe).
  * The seat stays released; the organizer refunds from the dashboard.
  */
 export async function recordCapturedPayment(
   db: Db,
   bookingId: string,
-  providerPaymentId: string
+  providerPaymentId: string,
 ) {
   await db
     .update(payments)
@@ -129,8 +127,8 @@ export async function recordCapturedPayment(
     .where(
       and(
         eq(payments.bookingId, bookingId),
-        inArray(payments.status, ["CREATED", "AUTHORIZED"])
-      )
+        inArray(payments.status, ["CREATED", "AUTHORIZED", "FAILED"]),
+      ),
     );
 }
 
@@ -142,11 +140,19 @@ export async function recordCapturedPayment(
 export async function failBookingPayment(db: Db, bookingId: string) {
   await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
+    const [active] = await t
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, bookingId))
+      .for("update");
+    if (active?.status !== "PENDING") return;
     const [payment] = await t
       .select({ id: payments.id, status: payments.status })
       .from(payments)
       .where(eq(payments.bookingId, bookingId))
       .limit(1);
+    if (payment?.status === "CAPTURED" || payment?.status === "REFUNDED")
+      return;
     if (
       payment &&
       (payment.status === "CREATED" || payment.status === "AUTHORIZED")
@@ -168,6 +174,8 @@ export async function failBookingPayment(db: Db, bookingId: string) {
         .set({ status: "AVAILABLE" })
         .where(and(inArray(seats.id, seatIds), eq(seats.status, "HELD")));
     }
+    if (redis && seatIds.length)
+      await redis.del(...seatIds.map((id) => "seatlock:" + id)).catch(() => 0);
     await t
       .update(bookings)
       .set({ status: "CANCELLED", updatedAt: new Date() })
@@ -177,7 +185,7 @@ export async function failBookingPayment(db: Db, bookingId: string) {
 
 export type RefundFn = (
   providerPaymentId: string,
-  amountPaise: number
+  amountPaise: number,
 ) => Promise<string>;
 
 /**
@@ -190,67 +198,91 @@ export async function executeRefund(
   db: Db,
   booking: typeof bookings.$inferSelect,
   payment: typeof payments.$inferSelect,
-  refundFn: RefundFn = createRazorpayRefund
+  refundFn: RefundFn = createRazorpayRefund,
 ): Promise<{ refundId: string }> {
-  if (!payment.providerPaymentId) throw new Error("Captured payment not found");
+  const chargeId=payment.providerPaymentId;
+  if (!chargeId) throw new Error("Captured payment not found");
 
-  let refundId: string;
-  try {
-    refundId = await refundFn(payment.providerPaymentId, payment.amount);
-  } catch (e) {
-    if (e instanceof PaymentsNotConfiguredError) throw e;
-    throw new Error(
-      `Refund failed at provider: ${e instanceof Error ? e.message : e}`
-    );
-  }
-
-  // Collect freed tiers before releasing, for waitlist fulfillment.
-  const seatTiers = await db
-    .select({ tierId: seats.tierId })
-    .from(bookingSeats)
-    .innerJoin(seats, eq(seats.id, bookingSeats.seatId))
-    .where(eq(bookingSeats.bookingId, booking.id));
-  const tierIds = [...new Set(seatTiers.map((s) => s.tierId))];
-
-  await db.transaction(async (tx) => {
-    const t = tx as unknown as Db;
-    const links = await t
-      .select({ seatId: bookingSeats.seatId })
-      .from(bookingSeats)
-      .where(eq(bookingSeats.bookingId, booking.id));
-    const seatIds = links.map((l) => l.seatId);
-
-    await t
-      .update(payments)
-      .set({ status: "REFUNDED", updatedAt: new Date() })
-      .where(eq(payments.id, payment.id));
-    await t
-      .update(bookings)
-      .set({ status: "REFUNDED", updatedAt: new Date() })
-      .where(eq(bookings.id, booking.id));
-    if (seatIds.length > 0) {
-      await t
-        .update(seats)
-        .set({ status: "AVAILABLE" })
-        .where(inArray(seats.id, seatIds));
+  return db.transaction(async (tx) => {
+    const db = tx as unknown as Db;
+    const [locked] = await db
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, booking.id))
+      .for("update");
+    if (!locked || locked.status !== booking.status || locked.checkedInAt)
+      throw new Error("Booking changed or checked in");
+    let refundId: string;
+    try {
+      refundId = await refundFn(chargeId, payment.amount);
+    } catch (e) {
+      if (e instanceof PaymentsNotConfiguredError) throw e;
+      throw new Error(
+        `Refund failed at provider: ${e instanceof Error ? e.message : e}`,
+      );
     }
+
+    if (locked.status !== "CONFIRMED") {
+      await db
+        .update(payments)
+        .set({ status: "REFUNDED", updatedAt: new Date() })
+        .where(eq(payments.id, payment.id));
+      await db
+        .update(bookings)
+        .set({ status: "REFUNDED", updatedAt: new Date() })
+        .where(eq(bookings.id, booking.id));
+      return { refundId };
+    }
+    // Collect freed tiers before releasing, for waitlist fulfillment.
+    const seatTiers = await db
+      .select({ tierId: seats.tierId })
+      .from(bookingSeats)
+      .innerJoin(seats, eq(seats.id, bookingSeats.seatId))
+      .where(eq(bookingSeats.bookingId, booking.id));
+    const tierIds = [...new Set(seatTiers.map((s) => s.tierId))];
+
+    await db.transaction(async (tx) => {
+      const t = tx as unknown as Db;
+      const links = await t
+        .select({ seatId: bookingSeats.seatId })
+        .from(bookingSeats)
+        .where(eq(bookingSeats.bookingId, booking.id));
+      const seatIds = links.map((l) => l.seatId);
+
+      await t
+        .update(payments)
+        .set({ status: "REFUNDED", updatedAt: new Date() })
+        .where(eq(payments.id, payment.id));
+      await t
+        .update(bookings)
+        .set({ status: "REFUNDED", updatedAt: new Date() })
+        .where(eq(bookings.id, booking.id));
+      if (seatIds.length > 0) {
+        await t
+          .update(seats)
+          .set({ status: "AVAILABLE" })
+          .where(inArray(seats.id, seatIds));
+      }
+    });
+
+    for (const tierId of tierIds) {
+      await fulfillWaitlist(db, booking.eventId, tierId);
+    }
+
+    return { refundId };
   });
-
-  for (const tierId of tierIds) {
-    await fulfillWaitlist(db, booking.eventId, tierId);
-  }
-
-  return { refundId };
 }
 
 async function loadRefundable(
   db: Db,
   bookingId: string,
-  extra: SQL | undefined
+  extra: SQL | undefined,
 ) {
   const conditions = [
     eq(bookings.id, bookingId),
-    eq(bookings.status, "CONFIRMED"),
+    extra
+      ? eq(bookings.status, "CONFIRMED")
+      : inArray(bookings.status, ["CONFIRMED", "EXPIRED", "CANCELLED"]),
     ...(extra ? [extra] : []),
   ];
   const [booking] = await db
@@ -264,13 +296,11 @@ async function loadRefundable(
     .select()
     .from(payments)
     .where(
-      and(
-        eq(payments.bookingId, bookingId),
-        eq(payments.status, "CAPTURED")
-      )
+      and(eq(payments.bookingId, bookingId), eq(payments.status, "CAPTURED")),
     )
     .limit(1);
-  if (!payment?.providerPaymentId) throw new Error("Captured payment not found");
+  if (!payment?.providerPaymentId)
+    throw new Error("Captured payment not found");
   return { booking, payment };
 }
 
@@ -279,12 +309,12 @@ export async function refundBooking(
   db: Db,
   bookingId: string,
   userId: string,
-  refundFn: RefundFn = createRazorpayRefund
+  refundFn: RefundFn = createRazorpayRefund,
 ): Promise<{ refundId: string }> {
   const { booking, payment } = await loadRefundable(
     db,
     bookingId,
-    eq(bookings.userId, userId)
+    eq(bookings.userId, userId),
   );
   return executeRefund(db, booking, payment, refundFn);
 }
@@ -294,15 +324,13 @@ export async function refundBookingAsOrganizer(
   db: Db,
   organizerId: string,
   bookingId: string,
-  refundFn: RefundFn = createRazorpayRefund
+  refundFn: RefundFn = createRazorpayRefund,
 ): Promise<{ refundId: string }> {
   const [row] = await db
     .select({ organizerId: events.organizerId })
     .from(bookings)
     .innerJoin(events, eq(events.id, bookings.eventId))
-    .where(
-      and(eq(bookings.id, bookingId), eq(bookings.status, "CONFIRMED"))
-    )
+    .where(eq(bookings.id, bookingId))
     .limit(1);
   if (!row || row.organizerId !== organizerId) {
     throw new Error("Booking not found on your events");

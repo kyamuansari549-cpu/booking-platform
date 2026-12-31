@@ -34,8 +34,9 @@ export function verifyPaymentSignature(
   orderId: string,
   paymentId: string,
   signature: string,
-  secret: string = process.env.RAZORPAY_KEY_SECRET ?? ""
+  secret: string = process.env.RAZORPAY_KEY_SECRET ?? "",
 ): boolean {
+  if (!secret || !/^[a-f0-9]{64}$/.test(signature)) return false;
   const expected = crypto
     .createHmac("sha256", secret)
     .update(`${orderId}|${paymentId}`)
@@ -53,8 +54,9 @@ export function verifyPaymentSignature(
 export function verifyWebhookSignature(
   rawBody: string,
   signature: string,
-  secret: string = process.env.RAZORPAY_WEBHOOK_SECRET ?? ""
+  secret: string = process.env.RAZORPAY_WEBHOOK_SECRET ?? "",
 ): boolean {
+  if (!secret || !/^[a-f0-9]{64}$/.test(signature)) return false;
   const expected = crypto
     .createHmac("sha256", secret)
     .update(rawBody)
@@ -65,19 +67,22 @@ export function verifyWebhookSignature(
   );
 }
 
-export async function createRazorpayOrder(bookingId: string, amountPaise: number) {
+export async function createRazorpayOrder(
+  bookingId: string,
+  amountPaise: number,
+) {
   const client = getRazorpayClient();
   return client.orders.create({
     amount: amountPaise,
     currency: "INR",
-    receipt: `booking_${bookingId}`,
+    receipt: bookingId,
     notes: { bookingId },
   });
 }
 
 export async function createRazorpayRefund(
   providerPaymentId: string,
-  amountPaise: number
+  amountPaise: number,
 ): Promise<string> {
   const client = getRazorpayClient();
   const refund = await client.payments.refund(providerPaymentId, {

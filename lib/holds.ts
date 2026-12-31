@@ -1,6 +1,12 @@
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { bookings, bookingSeats, events, seats, ticketTiers } from "@/db/schema";
+import {
+  bookings,
+  bookingSeats,
+  events,
+  seats,
+  ticketTiers,
+} from "@/db/schema";
 import type * as schema from "@/db/schema";
 import { redis } from "./redis";
 
@@ -33,7 +39,7 @@ export async function createHold(
   db: Db,
   userId: string,
   eventId: string,
-  seatIds: string[]
+  seatIds: string[],
 ) {
   const uniqueIds = [...new Set(seatIds)];
   if (uniqueIds.length === 0) throw new Error("No seats selected");
@@ -44,7 +50,7 @@ export async function createHold(
   if (redis) {
     try {
       const hits = await redis.mget<(string | null)[]>(
-        ...uniqueIds.map(seatLockKey)
+        ...uniqueIds.map(seatLockKey),
       );
       if (hits.some((h) => h !== null)) throw new SeatUnavailableError();
     } catch (e) {
@@ -54,6 +60,13 @@ export async function createHold(
   }
 
   const hold = await db.transaction(async (tx) => {
+    const [sale] = await tx
+      .select()
+      .from(events)
+      .where(eq(events.id, eventId))
+      .for("share");
+    if (!sale || sale.status !== "PUBLISHED" || sale.startsAt <= new Date())
+      throw new SeatUnavailableError("Event is no longer on sale");
     // Lock the seat rows; only AVAILABLE ones come back.
     const rows = await tx
       .select({
@@ -72,7 +85,9 @@ export async function createHold(
     }
 
     const totalAmount = rows.reduce((sum, r) => sum + r.price, 0);
-    const holdExpiresAt = new Date(Date.now() + HOLD_TTL_SECONDS * 1000);
+    const holdExpiresAt = new Date(
+      Math.min(sale.startsAt.getTime(), Date.now() + HOLD_TTL_SECONDS * 1000),
+    );
 
     const [booking] = await tx
       .insert(bookings)
@@ -119,8 +134,8 @@ export async function releaseHold(db: Db, userId: string, bookingId: string) {
         and(
           eq(bookings.id, bookingId),
           eq(bookings.userId, userId),
-          eq(bookings.status, "PENDING")
-        )
+          eq(bookings.status, "PENDING"),
+        ),
       )
       .for("update");
     if (!booking) return false;
@@ -158,6 +173,17 @@ export async function releaseHold(db: Db, userId: string, bookingId: string) {
 async function expireBooking(db: Db, bookingId: string): Promise<void> {
   await db.transaction(async (tx) => {
     const t = tx as unknown as Db;
+    const [active] = await t
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, bookingId))
+      .for("update");
+    if (
+      active?.status !== "PENDING" ||
+      !active.holdExpiresAt ||
+      active.holdExpiresAt > new Date()
+    )
+      return;
     const links = await t
       .select({ seatId: bookingSeats.seatId })
       .from(bookingSeats)
@@ -185,7 +211,10 @@ export async function expireStaleHolds(db: Db): Promise<number> {
     .select({ id: bookings.id })
     .from(bookings)
     .where(
-      and(eq(bookings.status, "PENDING"), lt(bookings.holdExpiresAt, new Date()))
+      and(
+        eq(bookings.status, "PENDING"),
+        lt(bookings.holdExpiresAt, new Date()),
+      ),
     );
 
   for (const b of stale) {
@@ -211,7 +240,7 @@ export type BookingDetail = {
 export async function getBookingForUser(
   db: Db,
   userId: string,
-  bookingId: string
+  bookingId: string,
 ): Promise<BookingDetail | null> {
   await expireStaleHolds(db);
 

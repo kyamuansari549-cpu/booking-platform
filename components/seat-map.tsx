@@ -55,7 +55,8 @@ export function SeatMap({
 
   const seatById = useMemo(() => {
     const m = new Map<string, { seat: Seat; tier: Tier }>();
-    for (const t of tiers) for (const s of t.seats) m.set(s.id, { seat: s, tier: t });
+    for (const t of tiers)
+      for (const s of t.seats) m.set(s.id, { seat: s, tier: t });
     return m;
   }, [tiers]);
 
@@ -70,19 +71,19 @@ export function SeatMap({
         }
         return { tier: t, rows: [...rows.entries()] };
       }),
-    [tiers]
+    [tiers],
   );
 
   const toggle = (id: string) =>
     setSelected((prev) =>
       prev.includes(id)
         ? prev.filter((x) => x !== id)
-        : [...prev, id].slice(0, MAX_SEATS_PER_BOOKING)
+        : [...prev, id].slice(0, MAX_SEATS_PER_BOOKING),
     );
 
   const total = selected.reduce(
     (sum, id) => sum + (seatById.get(id)?.tier.price ?? 0),
-    0
+    0,
   );
 
   async function hold() {
@@ -96,12 +97,14 @@ export function SeatMap({
       });
       if (res.status === 401) {
         router.push(
-          `/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.pathname)}`
+          `/api/auth/signin?callbackUrl=${encodeURIComponent(window.location.pathname)}`,
         );
         return;
       }
       if (res.status === 409) {
-        setError("Some of those seats were just taken. The map has been refreshed — pick again.");
+        setError(
+          "Some of those seats were just taken. The map has been refreshed — pick again.",
+        );
         setSelected([]);
         router.refresh();
         return;
@@ -121,66 +124,82 @@ export function SeatMap({
       {/* Legend */}
       <div className="flex flex-wrap gap-4 text-xs text-zinc-600 dark:text-zinc-400">
         <span className="flex items-center gap-1.5">
-          <span className="inline-block h-3 w-3 rounded-sm border border-black/20 dark:border-white/20" /> Available
+          <span className="inline-block h-3 w-3 rounded-sm border border-black/20 dark:border-white/20" />{" "}
+          Available
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block h-3 w-3 rounded-sm bg-zinc-950 dark:bg-zinc-50" /> Selected
+          <span className="inline-block h-3 w-3 rounded-sm bg-zinc-950 dark:bg-zinc-50" />{" "}
+          Selected
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="inline-block h-3 w-3 rounded-sm bg-zinc-300 dark:bg-zinc-700" /> Taken
+          <span className="inline-block h-3 w-3 rounded-sm bg-zinc-300 dark:bg-zinc-700" />{" "}
+          Taken
         </span>
       </div>
 
       {rowsByTier.map(({ tier, rows }) => {
-        const available = tier.seats.filter((s) => s.status === "AVAILABLE").length;
+        const available = tier.seats.filter(
+          (s) => s.status === "AVAILABLE",
+        ).length;
         const entry = waitlist.find((w) => w.tierId === tier.id);
         return (
-        <div key={tier.id} className="mt-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-semibold">
-              {tier.name} <span className="font-normal text-zinc-500">· {inr(tier.price)}</span>
-            </h3>
-            <span className="flex items-center gap-2 text-xs text-zinc-500">
-              {entry && entry.status === "OFFERED" ? (
-                <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                  Seats are being held for you — pick them above
+          <div key={tier.id} className="mt-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold">
+                {tier.name}{" "}
+                <span className="font-normal text-zinc-500">
+                  · {inr(tier.price)}
                 </span>
-              ) : available === 0 ? (
-                entry ? (
-                  <span>You're #{entry.position} on the waitlist</span>
+              </h3>
+              <span className="flex items-center gap-2 text-xs text-zinc-500">
+                {entry && entry.status === "OFFERED" ? (
+                  <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                    Seats are being held for you — pick them above
+                  </span>
+                ) : available === 0 ? (
+                  entry ? (
+                    <span>You&apos;re #{entry.position} on the waitlist</span>
+                  ) : (
+                    <JoinWaitlistButton
+                      eventId={eventId}
+                      tierId={tier.id}
+                      signedIn={signedIn}
+                    />
+                  )
                 ) : (
-                  <JoinWaitlistButton eventId={eventId} tierId={tier.id} signedIn={signedIn} />
-                )
-              ) : (
-                <>{available} of {tier.seats.length} available</>
-              )}
-            </span>
-          </div>
-          <div className="mt-2 overflow-x-auto rounded-xl border border-black/10 p-4 dark:border-white/10">
-            <div className="mx-auto mb-4 w-2/3 rounded bg-zinc-200 py-1 text-center text-[10px] uppercase tracking-widest text-zinc-500 dark:bg-zinc-800">
-              Stage
+                  <>
+                    {available} of {tier.seats.length} available
+                  </>
+                )}
+              </span>
             </div>
-            <div className="flex min-w-max flex-col items-center gap-1.5">
-              {rows.map(([row, seats]) => (
-                <div key={row} className="flex items-center gap-1.5">
-                  <span className="w-6 text-right font-mono text-[10px] text-zinc-500">{row}</span>
-                  {seats.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      title={s.label}
-                      disabled={s.status !== "AVAILABLE"}
-                      onClick={() => toggle(s.id)}
-                      className={`h-8 w-8 rounded-md border text-[10px] font-mono transition ${seatClass(s.status, selected.includes(s.id))}`}
-                    >
-                      {s.number}
-                    </button>
-                  ))}
-                </div>
-              ))}
+            <div className="mt-2 overflow-x-auto rounded-xl border border-black/10 p-4 dark:border-white/10">
+              <div className="mx-auto mb-4 w-2/3 rounded bg-zinc-200 py-1 text-center text-[10px] uppercase tracking-widest text-zinc-500 dark:bg-zinc-800">
+                Stage
+              </div>
+              <div className="flex min-w-max flex-col items-center gap-1.5">
+                {rows.map(([row, seats]) => (
+                  <div key={row} className="flex items-center gap-1.5">
+                    <span className="w-6 text-right font-mono text-[10px] text-zinc-500">
+                      {row}
+                    </span>
+                    {seats.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        title={s.label}
+                        disabled={s.status !== "AVAILABLE"}
+                        onClick={() => toggle(s.id)}
+                        className={`h-8 w-8 rounded-md border text-[10px] font-mono transition ${seatClass(s.status, selected.includes(s.id))}`}
+                      >
+                        {s.number}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
         );
       })}
 
@@ -194,7 +213,9 @@ export function SeatMap({
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/10 p-4 dark:border-white/10">
         <div className="text-sm">
           {selected.length === 0 ? (
-            <span className="text-zinc-500">Select up to {MAX_SEATS_PER_BOOKING} seats</span>
+            <span className="text-zinc-500">
+              Select up to {MAX_SEATS_PER_BOOKING} seats
+            </span>
           ) : (
             <>
               <span className="font-medium">
@@ -211,7 +232,9 @@ export function SeatMap({
             onClick={hold}
             className="rounded-full bg-zinc-950 px-6 py-2.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-40 dark:bg-zinc-50 dark:text-zinc-950 dark:hover:bg-zinc-200"
           >
-            {busy ? "Holding…" : `Hold ${selected.length > 0 ? `${selected.length} seat${selected.length > 1 ? "s" : ""}` : "seats"}`}
+            {busy
+              ? "Holding…"
+              : `Hold ${selected.length > 0 ? `${selected.length} seat${selected.length > 1 ? "s" : ""}` : "seats"}`}
           </button>
         ) : (
           <Link
