@@ -2,7 +2,8 @@ import { auth } from "@/auth";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { notFound } from "next/navigation";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { getBookingForUser } from "@/lib/holds";
 import { formatDateTime } from "@/lib/format";
 import QR from "qrcode";
@@ -16,9 +17,24 @@ export default async function Ticket({
 }) {
   const user = (await auth())?.user.id;
   const { id } = await params;
-  if (!user || !z.uuid().safeParse(id).success) notFound();
+  if (!z.uuid().safeParse(id).success) notFound();
+  if (!user) {
+    redirect("/api/auth/signin?callbackUrl=" + encodeURIComponent("/ticket/" + id));
+  }
   const b = await getBookingForUser(db, user, id);
-  if (b?.status !== "CONFIRMED") notFound();
+  if (b?.status !== "CONFIRMED") {
+    return (
+      <section className="mx-auto max-w-lg px-6 py-16">
+        <h1 className="text-2xl font-semibold">Ticket unavailable</h1>
+        <p className="my-4">
+          {b
+            ? "This booking is " + b.status.toLowerCase() + ". Only confirmed bookings have an entry ticket."
+            : "Check the link and sign in with the Google account used to book this ticket."}
+        </p>
+        <Link className="underline" href="/bookings">My bookings</Link>
+      </section>
+    );
+  }
   const [e] = await db.select().from(events).where(eq(events.id, b.eventId));
   const stamp = (date: Date) =>
     date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
