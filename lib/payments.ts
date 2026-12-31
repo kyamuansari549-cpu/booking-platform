@@ -1,3 +1,4 @@
+import { offerReleasedSeats } from "./holds";
 import { and, eq, inArray, type SQL } from "drizzle-orm";
 import { bookings, bookingSeats, events, payments, seats } from "@/db/schema";
 import type { Db } from "./holds";
@@ -94,6 +95,7 @@ export async function confirmBookingPayment(
         throw new Error("Hold no longer valid");
     }
 
+    if (late && seatIds.length) await offerReleasedSeats(t, bookingId, seatIds);
     if (redis && seatIds.length > 0) {
       try {
         await redis.del(...seatIds.map((id) => `seatlock:${id}`));
@@ -174,6 +176,7 @@ export async function failBookingPayment(db: Db, bookingId: string) {
         .set({ status: "AVAILABLE" })
         .where(and(inArray(seats.id, seatIds), eq(seats.status, "HELD")));
     }
+    if (seatIds.length) await offerReleasedSeats(t, bookingId, seatIds);
     if (redis && seatIds.length)
       await redis.del(...seatIds.map((id) => "seatlock:" + id)).catch(() => 0);
     await t
@@ -200,7 +203,7 @@ export async function executeRefund(
   payment: typeof payments.$inferSelect,
   refundFn: RefundFn = createRazorpayRefund,
 ): Promise<{ refundId: string }> {
-  const chargeId=payment.providerPaymentId;
+  const chargeId = payment.providerPaymentId;
   if (!chargeId) throw new Error("Captured payment not found");
 
   return db.transaction(async (tx) => {

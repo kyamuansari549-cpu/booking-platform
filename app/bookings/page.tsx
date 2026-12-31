@@ -1,3 +1,5 @@
+import { expireStaleHolds } from "@/lib/holds";
+import { expireStaleOffers } from "@/lib/waitlist";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
@@ -10,8 +12,10 @@ import { CancelBookingButton } from "@/components/cancel-booking-button";
 import { LeaveWaitlistButton } from "@/components/waitlist-buttons";
 
 const badge: Record<string, string> = {
-  PENDING: "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
-  CONFIRMED: "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300",
+  PENDING:
+    "bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
+  CONFIRMED:
+    "bg-green-100 text-green-800 dark:bg-green-950/50 dark:text-green-300",
   CANCELLED: "bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
   REFUNDED: "bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300",
   EXPIRED: "bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500",
@@ -23,6 +27,8 @@ export default async function BookingsPage() {
     redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent("/bookings")}`);
   }
 
+  await expireStaleHolds(db);
+  await expireStaleOffers(db);
   const rows = await db
     .select({
       id: bookings.id,
@@ -39,7 +45,7 @@ export default async function BookingsPage() {
     .orderBy(desc(bookings.createdAt));
 
   const waitlist = (await getUserWaitlist(db, session.user.id)).filter(
-    (w) => w.status === "WAITING" || w.status === "OFFERED"
+    (w) => w.status === "WAITING" || w.status === "OFFERED",
   );
 
   return (
@@ -105,13 +111,17 @@ export default async function BookingsPage() {
                   <p className="text-sm font-semibold">
                     {w.eventTitle}
                     {w.tierName && (
-                      <span className="font-normal text-zinc-500"> · {w.tierName}</span>
+                      <span className="font-normal text-zinc-500">
+                        {" "}
+                        · {w.tierName}
+                      </span>
                     )}
                   </p>
                   <p className="mt-1 text-xs text-zinc-500">
                     {w.status === "OFFERED" ? (
                       <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                        Seats opened up for you — offer expires 24h after it was made
+                        Seats opened up for you — offer expires 24h after it was
+                        made
                       </span>
                     ) : (
                       <>Position #{w.position} in line</>

@@ -1,3 +1,4 @@
+import { remainingCapacity, fulfillWaitlist } from "./waitlist";
 import { and, eq, inArray, lt } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -72,6 +73,7 @@ export async function createHold(
       .select({
         id: seats.id,
         price: ticketTiers.price,
+        tierId: seats.tierId,
         eventId: ticketTiers.eventId,
       })
       .from(seats)
@@ -84,6 +86,14 @@ export async function createHold(
       throw new Error("Seats do not belong to this event");
     }
 
+    for (const tier of new Set(rows.map((r) => r.tierId))) {
+      const count = rows.filter((r) => r.tierId === tier).length;
+      if (
+        count >
+        (await remainingCapacity(tx as unknown as Db, tier, userId, count))
+      )
+        throw new SeatUnavailableError("Seats reserved for the waitlist");
+    }
     const totalAmount = rows.reduce((sum, r) => sum + r.price, 0);
     const holdExpiresAt = new Date(
       Math.min(sale.startsAt.getTime(), Date.now() + HOLD_TTL_SECONDS * 1000),
@@ -151,6 +161,7 @@ export async function releaseHold(db: Db, userId: string, bookingId: string) {
         .update(seats)
         .set({ status: "AVAILABLE" })
         .where(inArray(seats.id, seatIds));
+      await offerReleasedSeats(tx as unknown as Db, bookingId, seatIds);
     }
     await tx
       .update(bookings)
@@ -194,6 +205,7 @@ async function expireBooking(db: Db, bookingId: string): Promise<void> {
         .update(seats)
         .set({ status: "AVAILABLE" })
         .where(and(inArray(seats.id, seatIds), eq(seats.status, "HELD")));
+      await offerReleasedSeats(tx as unknown as Db, bookingId, seatIds);
     }
     await t
       .update(bookings)
@@ -282,4 +294,14 @@ export async function getBookingForUser(
         price: (r.price ?? 0) as number,
       })),
   };
+}
+
+export async function offerReleasedSeats(db: Db, id: string, ids: string[]) {
+  const [booking] = await db.select().from(bookings).where(eq(bookings.id, id));
+  const tiers = await db
+    .selectDistinct({ tier: seats.tierId })
+    .from(seats)
+    .where(inArray(seats.id, ids));
+  for (const { tier } of tiers)
+    await fulfillWaitlist(db, booking.eventId, tier);
 }

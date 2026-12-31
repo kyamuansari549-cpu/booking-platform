@@ -19,13 +19,7 @@ import {
   recordCapturedPayment,
   refundBooking,
 } from "@/lib/payments";
-import {
-  acceptWaitlistOffer,
-  expireStaleOffers,
-  fulfillWaitlist,
-  joinWaitlist,
-  leaveWaitlist,
-} from "@/lib/waitlist";
+import { expireStaleOffers, joinWaitlist, leaveWaitlist } from "@/lib/waitlist";
 import { verifyPaymentSignature, verifyWebhookSignature } from "@/lib/razorpay";
 
 const pg = new PGlite();
@@ -259,19 +253,30 @@ async function main() {
   ok("second waiter still WAITING", stillWaiting.status === "WAITING");
 
   // ---- 6. offer claim: waiter holds seats → ACCEPTED ----
-  const claimHold = await createHold(db, w1.id, event.id, [s1]);
-  await acceptWaitlistOffer(db, w1.id, event.id);
+  ok(
+    "reserved capacity protected",
+    await createHold(db, buyer.id, event.id, [s1]).then(
+      () => false,
+      () => true,
+    ),
+  );
+  const claimHold = await createHold(db, w1.id, event.id, [s1, s2]);
   const [claimed] = await tdb
     .select()
     .from(schema.waitlistEntries)
     .where(eq(schema.waitlistEntries.id, e1.id));
   ok("claimed offer ACCEPTED", claimed.status === "ACCEPTED");
-  void claimHold;
+  const { releaseHold } = await import("../lib/holds");
+  await releaseHold(db, w1.id, claimHold.bookingId);
 
   // ---- 7. offer expiry cascades to next in line ----
   // w2 is WAITING; offer them manually, backdate, expire → w2 EXPIRED... no:
   // w2 is the only WAITING entry left. Offer it, backdate past TTL, expire.
-  const offeredId = await fulfillWaitlist(db, event.id, tier.id);
+  const [offered] = await tdb
+    .select()
+    .from(schema.waitlistEntries)
+    .where(eq(schema.waitlistEntries.id, e2.id));
+  const offeredId = offered.status === "OFFERED" ? offered.id : null;
   ok("next waiter offered", offeredId === e2.id);
   await tdb
     .update(schema.waitlistEntries)

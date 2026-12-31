@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
-import { events, ticketTiers, waitlistEntries } from "@/db/schema";
+import { seats, events, ticketTiers, waitlistEntries } from "@/db/schema";
 import type { Db } from "./holds";
 
 /** Offer window: how long an offered waitlist entry stays claimable. */
@@ -23,7 +23,7 @@ export async function joinWaitlist(
   userId: string,
   eventId: string,
   tierId: string | null,
-  seatsWanted = 1
+  seatsWanted = 1,
 ) {
   const [event] = await db
     .select({ id: events.id })
@@ -53,9 +53,9 @@ export async function joinWaitlist(
           : isNull(waitlistEntries.tierId),
         or(
           eq(waitlistEntries.status, "WAITING"),
-          eq(waitlistEntries.status, "OFFERED")
-        )
-      )
+          eq(waitlistEntries.status, "OFFERED"),
+        ),
+      ),
     )
     .limit(1);
   if (existing.length > 0) throw new Error("Already on the waitlist");
@@ -73,9 +73,9 @@ export async function joinWaitlist(
           : isNull(waitlistEntries.tierId),
         or(
           eq(waitlistEntries.status, "EXPIRED"),
-          eq(waitlistEntries.status, "ACCEPTED")
-        )
-      )
+          eq(waitlistEntries.status, "ACCEPTED"),
+        ),
+      ),
     );
 
   const [maxRow] = await db
@@ -100,9 +100,9 @@ export async function leaveWaitlist(db: Db, userId: string, entryId: string) {
         eq(waitlistEntries.userId, userId),
         or(
           eq(waitlistEntries.status, "WAITING"),
-          eq(waitlistEntries.status, "OFFERED")
-        )
-      )
+          eq(waitlistEntries.status, "OFFERED"),
+        ),
+      ),
     )
     .returning({ id: waitlistEntries.id });
   return res.length > 0;
@@ -115,33 +115,46 @@ export async function leaveWaitlist(db: Db, userId: string, entryId: string) {
 export async function fulfillWaitlist(
   db: Db,
   eventId: string,
-  tierId: string
+  tierId: string,
 ): Promise<string | null> {
-  const [next] = await db
-    .select()
-    .from(waitlistEntries)
-    .where(
-      and(
-        eq(waitlistEntries.eventId, eventId),
-        eq(waitlistEntries.status, "WAITING"),
-        or(eq(waitlistEntries.tierId, tierId), isNull(waitlistEntries.tierId))
+  return db.transaction(async (tx) => {
+    const db = tx as unknown as Db;
+    await db
+      .select({ id: ticketTiers.id })
+      .from(ticketTiers)
+      .where(eq(ticketTiers.id, tierId))
+      .for("update");
+    const free = await remainingCapacity(db, tierId);
+    const [next] = await db
+      .select()
+      .from(waitlistEntries)
+      .where(
+        and(
+          eq(waitlistEntries.eventId, eventId),
+          eq(waitlistEntries.status, "WAITING"),
+          or(
+            eq(waitlistEntries.tierId, tierId),
+            isNull(waitlistEntries.tierId),
+          ),
+        ),
       )
-    )
-    .orderBy(asc(waitlistEntries.position))
-    .limit(1);
+      .orderBy(asc(waitlistEntries.position))
+      .limit(1);
 
-  if (!next) return null;
+    if (!next || next.seatsWanted > free) return null;
 
-  await db
-    .update(waitlistEntries)
-    .set({ status: "OFFERED", offeredAt: new Date() })
-    .where(
-      and(
-        eq(waitlistEntries.id, next.id),
-        eq(waitlistEntries.status, "WAITING")
+    const result = await db
+      .update(waitlistEntries)
+      .set({ tierId, status: "OFFERED", offeredAt: new Date() })
+      .where(
+        and(
+          eq(waitlistEntries.id, next.id),
+          eq(waitlistEntries.status, "WAITING"),
+        ),
       )
-    );
-  return next.id;
+      .returning({ id: waitlistEntries.id });
+    return result[0]?.id ?? null;
+  });
 }
 
 /** Expire offers older than OFFER_TTL_HOURS, cascading to the next in line. */
@@ -153,8 +166,8 @@ export async function expireStaleOffers(db: Db): Promise<number> {
     .where(
       and(
         eq(waitlistEntries.status, "OFFERED"),
-        lt(waitlistEntries.offeredAt, cutoff)
-      )
+        lt(waitlistEntries.offeredAt, cutoff),
+      ),
     );
 
   for (const entry of stale) {
@@ -164,8 +177,8 @@ export async function expireStaleOffers(db: Db): Promise<number> {
       .where(
         and(
           eq(waitlistEntries.id, entry.id),
-          eq(waitlistEntries.status, "OFFERED")
-        )
+          eq(waitlistEntries.status, "OFFERED"),
+        ),
       );
     // entry.tierId may be null → fulfill against every tier with availability;
     // callers pass the tier that freed up, so null-tier offers re-fulfill
@@ -177,27 +190,46 @@ export async function expireStaleOffers(db: Db): Promise<number> {
   return stale.length;
 }
 
-/** When a user with an OFFERED entry successfully holds seats, accept it. */
-export async function acceptWaitlistOffer(
+export async function remainingCapacity(
   db: Db,
-  userId: string,
-  eventId: string
-): Promise<void> {
-  await db
-    .update(waitlistEntries)
-    .set({ status: "ACCEPTED" })
+  tierId: string,
+  userId?: string,
+  quantity = 0,
+) {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(seats)
+    .where(and(eq(seats.tierId, tierId), eq(seats.status, "AVAILABLE")));
+  const offers = await db
+    .select()
+    .from(waitlistEntries)
     .where(
       and(
-        eq(waitlistEntries.userId, userId),
-        eq(waitlistEntries.eventId, eventId),
-        eq(waitlistEntries.status, "OFFERED")
-      )
-    );
+        eq(waitlistEntries.tierId, tierId),
+        eq(waitlistEntries.status, "OFFERED"),
+      ),
+    )
+    .for("update");
+  let free = row.n;
+  for (const offer of offers) {
+    if (
+      !offer.offeredAt ||
+      Date.now() - offer.offeredAt.getTime() >= OFFER_TTL_HOURS * 3600000
+    )
+      continue;
+    if (offer.userId === userId && quantity >= offer.seatsWanted) {
+      await db
+        .update(waitlistEntries)
+        .set({ status: "ACCEPTED" })
+        .where(eq(waitlistEntries.id, offer.id));
+    } else free -= offer.seatsWanted;
+  }
+  return free;
 }
 
 export async function getUserWaitlist(
   db: Db,
-  userId: string
+  userId: string,
 ): Promise<WaitlistEntryView[]> {
   const rows = await db
     .select({
