@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, isNotNull, sql } from "drizzle-orm";
 import {
   bookings,
   bookingSeats,
@@ -15,7 +15,7 @@ import type { Db } from "./holds";
 export async function getOrganizerEvent(
   db: Db,
   organizerId: string,
-  eventId: string
+  eventId: string,
 ) {
   const [event] = await db
     .select()
@@ -48,7 +48,10 @@ export type EventStats = {
   tiers: TierStat[];
 };
 
-export async function getEventStats(db: Db, eventId: string): Promise<EventStats> {
+export async function getEventStats(
+  db: Db,
+  eventId: string,
+): Promise<EventStats> {
   const tiers = await db
     .select()
     .from(ticketTiers)
@@ -77,12 +80,7 @@ export async function getEventStats(db: Db, eventId: string): Promise<EventStats
     .innerJoin(seats, eq(seats.id, bookingSeats.seatId))
     .innerJoin(ticketTiers, eq(ticketTiers.id, seats.tierId))
     .innerJoin(bookings, eq(bookings.id, bookingSeats.bookingId))
-    .where(
-      and(
-        eq(bookings.eventId, eventId),
-        eq(bookings.status, "CONFIRMED")
-      )
-    )
+    .where(and(eq(bookings.eventId, eventId), eq(bookings.status, "CONFIRMED")))
     .groupBy(seats.tierId);
 
   const revByTier = new Map(tierRevenue.map((r) => [r.tierId, r]));
@@ -107,12 +105,7 @@ export async function getEventStats(db: Db, eventId: string): Promise<EventStats
     .select({ total: sql<number>`coalesce(sum(${payments.amount}), 0)` })
     .from(payments)
     .innerJoin(bookings, eq(bookings.id, payments.bookingId))
-    .where(
-      and(
-        eq(bookings.eventId, eventId),
-        eq(payments.status, "CAPTURED")
-      )
-    );
+    .where(and(eq(bookings.eventId, eventId), eq(payments.status, "CAPTURED")));
 
   const [checkedInRow] = await db
     .select({ n: count() })
@@ -121,8 +114,8 @@ export async function getEventStats(db: Db, eventId: string): Promise<EventStats
       and(
         eq(bookings.eventId, eventId),
         eq(bookings.status, "CONFIRMED"),
-        isNotNull(bookings.checkedInAt)
-      )
+        isNotNull(bookings.checkedInAt),
+      ),
     );
 
   const waitlistCounts = await db
@@ -141,10 +134,8 @@ export async function getEventStats(db: Db, eventId: string): Promise<EventStats
     revenue: Number(revRow?.total ?? 0),
     held: tierStats.reduce((a, t) => a + t.held, 0),
     checkedIn: checkedInRow?.n ?? 0,
-    waitlistWaiting:
-      waitlistCounts.find((w) => w.status === "WAITING")?.n ?? 0,
-    waitlistOffered:
-      waitlistCounts.find((w) => w.status === "OFFERED")?.n ?? 0,
+    waitlistWaiting: waitlistCounts.find((w) => w.status === "WAITING")?.n ?? 0,
+    waitlistOffered: waitlistCounts.find((w) => w.status === "OFFERED")?.n ?? 0,
     tiers: tierStats,
   };
 }
@@ -155,7 +146,7 @@ export type DaySales = { date: string; tickets: number; revenue: number };
 export async function getSalesOverTime(
   db: Db,
   eventId: string,
-  days = 14
+  days = 14,
 ): Promise<DaySales[]> {
   const since = new Date(Date.now() - days * 86400000);
   const dayExpr = sql`date_trunc('day', ${bookings.createdAt})`;
@@ -172,8 +163,8 @@ export async function getSalesOverTime(
       and(
         eq(bookings.eventId, eventId),
         eq(bookings.status, "CONFIRMED"),
-        gte(bookings.createdAt, since)
-      )
+        gte(bookings.createdAt, since),
+      ),
     )
     .groupBy(dayExpr)
     .orderBy(dayExpr);
@@ -189,13 +180,17 @@ export async function getSalesOverTime(
       and(
         eq(bookings.eventId, eventId),
         eq(bookings.status, "CONFIRMED"),
-        gte(bookings.createdAt, since)
-      )
+        gte(bookings.createdAt, since),
+      ),
     )
     .groupBy(dayExpr);
 
-  const ticketsByDay = new Map(ticketRows.map((r) => [r.day, Number(r.tickets)]));
-  const revenueByDay = new Map(revenueRows.map((r) => [r.day, Number(r.revenue)]));
+  const ticketsByDay = new Map(
+    ticketRows.map((r) => [r.day, Number(r.tickets)]),
+  );
+  const revenueByDay = new Map(
+    revenueRows.map((r) => [r.day, Number(r.revenue)]),
+  );
   const out: DaySales[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(Date.now() - i * 86400000);
@@ -219,7 +214,10 @@ export type Attendee = {
   createdAt: Date;
 };
 
-export async function getAttendees(db: Db, eventId: string): Promise<Attendee[]> {
+export async function getAttendees(
+  db: Db,
+  eventId: string,
+): Promise<Attendee[]> {
   const rows = await db
     .select({
       bookingId: bookings.id,
@@ -228,22 +226,22 @@ export async function getAttendees(db: Db, eventId: string): Promise<Attendee[]>
       totalAmount: bookings.totalAmount,
       checkedInAt: bookings.checkedInAt,
       createdAt: bookings.createdAt,
-      seatLabels: sql<string[]>`array_agg(${seats.label} order by ${seats.label})`,
+      seatLabels: sql<
+        string[]
+      >`array_agg(${seats.label} order by ${seats.label})`,
     })
     .from(bookings)
     .innerJoin(users, eq(users.id, bookings.userId))
     .innerJoin(bookingSeats, eq(bookingSeats.bookingId, bookings.id))
     .innerJoin(seats, eq(seats.id, bookingSeats.seatId))
-    .where(
-      and(eq(bookings.eventId, eventId), eq(bookings.status, "CONFIRMED"))
-    )
+    .where(and(eq(bookings.eventId, eventId), eq(bookings.status, "CONFIRMED")))
     .groupBy(
       bookings.id,
       users.name,
       users.email,
       bookings.totalAmount,
       bookings.checkedInAt,
-      bookings.createdAt
+      bookings.createdAt,
     )
     .orderBy(desc(bookings.createdAt));
 
@@ -255,23 +253,30 @@ export async function setCheckedIn(
   db: Db,
   organizerId: string,
   bookingId: string,
-  checkedIn: boolean
+  checkedIn: boolean,
+  eventId?: string,
 ): Promise<boolean> {
   const [row] = await db
     .select({ organizerId: events.organizerId })
     .from(bookings)
     .innerJoin(events, eq(events.id, bookings.eventId))
-    .where(
-      and(eq(bookings.id, bookingId), eq(bookings.status, "CONFIRMED"))
-    )
+    .where(and(eq(bookings.id, bookingId), eq(bookings.status, "CONFIRMED")))
     .limit(1);
   if (!row || row.organizerId !== organizerId) return false;
 
-  await db
+  const result = await db
     .update(bookings)
     .set({ checkedInAt: checkedIn ? new Date() : null, updatedAt: new Date() })
-    .where(eq(bookings.id, bookingId));
-  return true;
+    .where(
+      and(
+        eq(bookings.id, bookingId),
+        eq(bookings.status, "CONFIRMED"),
+        eventId ? eq(bookings.eventId, eventId) : undefined,
+        checkedIn ? isNull(bookings.checkedInAt) : undefined,
+      ),
+    )
+    .returning({ id: bookings.id });
+  return result.length === 1;
 }
 
 /** Per-event rollup for the organizer overview page. */
@@ -283,6 +288,9 @@ export async function getOrganizerOverview(db: Db, organizerId: string) {
     .orderBy(desc(events.createdAt));
 
   return Promise.all(
-    owned.map(async (e) => ({ event: e, stats: await getEventStats(db, e.id) }))
+    owned.map(async (e) => ({
+      event: e,
+      stats: await getEventStats(db, e.id),
+    })),
   );
 }

@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { notifyBuyer } from "@/lib/notify";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -53,7 +55,12 @@ export async function POST(req: Request) {
 
   try {
     if (evt.event === "payment.captured") {
-      await confirmBookingPayment(db, payment.bookingId, entity.id);
+      const outcome = await confirmBookingPayment(
+        db,
+        payment.bookingId,
+        entity.id,
+      );
+      if (outcome === "confirmed") after(() => notifyBuyer(payment.bookingId));
     } else if (evt.event === "payment.failed") {
       await failBookingPayment(db, payment.bookingId);
     }

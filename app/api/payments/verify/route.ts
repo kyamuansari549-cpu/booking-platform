@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { notifyBuyer } from "@/lib/notify";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
@@ -80,6 +82,7 @@ export async function POST(req: Request) {
     bookingId,
     razorpay_payment_id,
   );
+  if (result === "confirmed") after(() => notifyBuyer(bookingId));
   if (result === "late")
     return NextResponse.json(
       { error: "Booking closed. Contact the organizer for refund status." },

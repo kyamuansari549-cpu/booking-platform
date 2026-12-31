@@ -1,7 +1,7 @@
 import Link from "next/link";
 export default function Home() {
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:py-14">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:py-14">
       <section className="relative isolate overflow-hidden rounded-[2rem] bg-[#112e28] p-7 text-[#faf7eb] sm:p-16">
         <svg
           aria-hidden="true"
@@ -49,6 +49,6 @@ export default function Home() {
         <Link href="/events">All events →</Link>
         <Link href="/bookings">My bookings →</Link>
       </div>
-    </main>
+    </div>
   );
 }

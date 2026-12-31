@@ -1,3 +1,4 @@
+import { Scanner } from "@/components/ticket";
 import { and, eq, inArray } from "drizzle-orm";
 import { bookings, payments, users } from "@/db/schema";
 import Link from "next/link";
@@ -206,7 +207,7 @@ export default async function OrganizerEventPage({
           ))}
         </section>
       )}
-      {/* Attendees */}
+      <Scanner eventId={event.id} />
       <h2 className="mt-12 text-xl font-semibold">
         Attendees{" "}
         <span className="font-normal text-zinc-500">({attendees.length})</span>

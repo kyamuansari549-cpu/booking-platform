@@ -113,7 +113,10 @@ async function main() {
   ok("revenue = 2*20000 + 50000", stats.revenue === 90000);
   ok("held = 1", stats.held === 1);
   const gen = stats.tiers.find((t) => t.tierId === tierA.id)!;
-  ok("tier General sold=2 held=1 avail=0", gen.sold === 2 && gen.held === 1 && gen.available === 0);
+  ok(
+    "tier General sold=2 held=1 avail=0",
+    gen.sold === 2 && gen.held === 1 && gen.available === 0,
+  );
   ok("tier General revenue = 40000", gen.revenue === 40000);
   const vip = stats.tiers.find((t) => t.tierId === tierB.id)!;
   ok("tier VIP sold=1 revenue=50000", vip.sold === 1 && vip.revenue === 50000);
@@ -124,34 +127,56 @@ async function main() {
   const today = sales[sales.length - 1];
   ok("today has 3 tickets", today.tickets === 3);
   ok("today revenue 90000", today.revenue === 90000);
-  ok("other days zero", sales.slice(0, -1).every((d) => d.tickets === 0));
+  ok(
+    "other days zero",
+    sales.slice(0, -1).every((d) => d.tickets === 0),
+  );
 
   // ---- attendees ----
   const attendees = await getAttendees(db, event.id);
   ok("2 attendees", attendees.length === 2);
   const buyerRow = attendees.find((a) => a.email === "buyer@demo")!;
-  ok(
-    "attendee seats aggregated",
-    buyerRow.seatLabels.join(",") === "A-1,A-2"
-  );
+  ok("attendee seats aggregated", buyerRow.seatLabels.join(",") === "A-1,A-2");
   ok("not checked in yet", buyerRow.checkedInAt === null);
 
   // ---- check-in ----
-  ok("organizer can check in", await setCheckedIn(db, org.id, h1.bookingId, true));
+  ok(
+    "organizer can check in",
+    await setCheckedIn(db, org.id, h1.bookingId, true),
+  );
   const [checked] = await tdb
     .select({ at: schema.bookings.checkedInAt })
     .from(schema.bookings)
     .where(eq(schema.bookings.id, h1.bookingId));
   ok("checkedInAt set", checked.at !== null);
+  ok(
+    "duplicate scan refused",
+    !(await setCheckedIn(db, org.id, h1.bookingId, true, event.id)),
+  );
   const stats2 = await getEventStats(db, event.id);
   ok("checkedIn counted in stats", stats2.checkedIn === 1);
-  ok("organizer can undo check-in", await setCheckedIn(db, org.id, h1.bookingId, false));
-  ok("stranger cannot check in", !(await setCheckedIn(db, stranger.id, h1.bookingId, true)));
-  ok("cannot check in a PENDING booking", !(await setCheckedIn(db, org.id, h3.bookingId, true)));
+  ok(
+    "organizer can undo check-in",
+    await setCheckedIn(db, org.id, h1.bookingId, false),
+  );
+  ok(
+    "stranger cannot check in",
+    !(await setCheckedIn(db, stranger.id, h1.bookingId, true)),
+  );
+  ok(
+    "cannot check in a PENDING booking",
+    !(await setCheckedIn(db, org.id, h3.bookingId, true)),
+  );
 
   // ---- ownership scoping ----
-  ok("organizer loads own event", (await getOrganizerEvent(db, org.id, event.id))?.id === event.id);
-  ok("stranger cannot load event", (await getOrganizerEvent(db, stranger.id, event.id)) === null);
+  ok(
+    "organizer loads own event",
+    (await getOrganizerEvent(db, org.id, event.id))?.id === event.id,
+  );
+  ok(
+    "stranger cannot load event",
+    (await getOrganizerEvent(db, stranger.id, event.id)) === null,
+  );
   const overview = await getOrganizerOverview(db, org.id);
   ok("overview has 1 event", overview.length === 1);
   ok("overview revenue matches", overview[0].stats.revenue === 90000);
@@ -159,7 +184,12 @@ async function main() {
   // ---- organizer refund ----
   let threw = false;
   try {
-    await refundBookingAsOrganizer(db, stranger.id, h2.bookingId, async () => "rfnd_x");
+    await refundBookingAsOrganizer(
+      db,
+      stranger.id,
+      h2.bookingId,
+      async () => "rfnd_x",
+    );
   } catch {
     threw = true;
   }
@@ -171,7 +201,7 @@ async function main() {
     async (pid, amt) => {
       ok("organizer refund hits provider with full amount", amt === 50000);
       return "rfnd_org1";
-    }
+    },
   );
   ok("organizer refund returns id", refundId === "rfnd_org1");
   const [refunded] = await tdb

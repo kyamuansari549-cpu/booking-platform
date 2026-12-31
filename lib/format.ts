@@ -8,6 +8,7 @@ export function inr(paise: number): string {
 
 export function formatDateTime(d: Date): string {
   return d.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "short",
     day: "numeric",
     month: "short",

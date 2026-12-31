@@ -75,12 +75,17 @@ export default async function BookingsPage() {
                   {formatDateTime(b.startsAt)} · {inr(b.totalAmount)}
                 </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-medium ${badge[b.status]}`}
                 >
                   {b.status}
                 </span>
+                {b.status === "CONFIRMED" && (
+                  <Link className="underline" href={"/ticket/" + b.id}>
+                    Ticket
+                  </Link>
+                )}
                 {b.status === "PENDING" && (
                   <Link
                     href={`/checkout/${b.id}`}
