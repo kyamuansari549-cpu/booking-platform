@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { inr } from "@/lib/format";
@@ -48,10 +48,16 @@ export function SeatMap({
   signedIn: boolean;
   waitlist?: WaitlistInfo[];
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selection, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden && !busy) router.refresh();
+    }, 20000);
+    return () => clearInterval(timer);
+  }, [busy, router]);
 
   const seatById = useMemo(() => {
     const m = new Map<string, { seat: Seat; tier: Tier }>();
@@ -60,6 +66,9 @@ export function SeatMap({
     return m;
   }, [tiers]);
 
+  const selected = selection.filter(
+    (id) => seatById.get(id)?.seat.status === "AVAILABLE",
+  );
   const rowsByTier = useMemo(
     () =>
       tiers.map((t) => {
@@ -210,7 +219,7 @@ export function SeatMap({
       )}
 
       {/* Summary / CTA */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/10 p-4 dark:border-white/10">
+      <div className="sticky bottom-2 z-10 bg-background shadow-lg mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/10 p-4 dark:border-white/10">
         <div className="text-sm">
           {selected.length === 0 ? (
             <span className="text-zinc-500">

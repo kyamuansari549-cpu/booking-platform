@@ -6,12 +6,12 @@ export async function SiteHeader() {
 
   return (
     <header className="border-b border-black/10 dark:border-white/10">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+      <div className="mx-auto flex flex-wrap gap-4 max-w-6xl items-center justify-between px-6 py-4">
         <Link href="/" className="text-lg font-semibold tracking-tight">
           SeatBook
         </Link>
 
-        <nav className="flex items-center gap-6 text-sm">
+        <nav className="order-last flex w-full flex-wrap items-center gap-4 md:order-none md:w-auto text-sm">
           <Link
             href="/events"
             className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
