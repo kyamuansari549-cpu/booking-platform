@@ -15,6 +15,8 @@ type RazorpayWebhookEvent = {
         id: string;
         order_id: string;
         status: string;
+        amount: number;
+        currency: string;
       };
     };
   };
@@ -55,6 +57,15 @@ export async function POST(req: Request) {
 
   try {
     if (evt.event === "payment.captured") {
+      if (
+        entity.status !== "captured" ||
+        entity.amount !== payment.amount ||
+        entity.currency !== "INR"
+      )
+        return NextResponse.json(
+          { error: "Payment mismatch" },
+          { status: 409 },
+        );
       const outcome = await confirmBookingPayment(
         db,
         payment.bookingId,

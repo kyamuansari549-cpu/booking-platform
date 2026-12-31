@@ -144,15 +144,22 @@ async function main() {
   ok("expired seat AVAILABLE", afterExpiry[0].status === "AVAILABLE");
   ok("detail carries seat labels", (detail?.seats.length ?? 0) === 2);
 
-  // E: race — 5 concurrent holds for the same seat, exactly one wins
+  // E: race — 50 concurrent holds for the same seat, exactly one wins
   const results = await Promise.allSettled(
-    Array.from({ length: 5 }, (_, i) =>
+    Array.from({ length: 50 }, (_, i) =>
       createHold(db, i % 2 === 0 ? user.id : user2.id, event.id, [s1]),
     ),
   );
   const wins = results.filter((r) => r.status === "fulfilled").length;
   ok("exactly one racer wins the seat", wins === 1);
 
+  ok(
+    "49 conflicts are seat errors",
+    results.filter(
+      (r) =>
+        r.status === "rejected" && r.reason instanceof SeatUnavailableError,
+    ).length === 49,
+  );
   console.log(`\nAll ${passed} hold-logic tests passed.`);
   await pg.close();
 }

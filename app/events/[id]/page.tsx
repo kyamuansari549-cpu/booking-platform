@@ -1,5 +1,6 @@
+import { z } from "zod";
 import { notFound } from "next/navigation";
-import { and, asc, eq, or } from "drizzle-orm";
+import { and, asc, eq, or, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { events, seats, ticketTiers, waitlistEntries } from "@/db/schema";
@@ -14,12 +15,13 @@ export default async function EventPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!z.uuid().safeParse(id).success) notFound();
   const session = await auth();
 
   // Release lapsed holds so the map never shows stale HELD seats,
   // and expire stale waitlist offers.
-  await expireStaleHolds(db);
-  await expireStaleOffers(db);
+  await expireStaleHolds(db, id);
+  await expireStaleOffers(db, id);
 
   const [event] = await db
     .select()
@@ -40,11 +42,10 @@ export default async function EventPage({
     .where(eq(ticketTiers.eventId, event.id))
     .orderBy(asc(ticketTiers.price));
 
-  // Fetch seats per tier (kept as separate queries for clarity).
-  const tiersWithSeats = await Promise.all(
-    tiers.map(async (t) => {
-      const s = await db
+  const allSeats = tiers.length
+    ? await db
         .select({
+          tierId: seats.tierId,
           id: seats.id,
           label: seats.label,
           row: seats.row,
@@ -52,17 +53,26 @@ export default async function EventPage({
           status: seats.status,
         })
         .from(seats)
-        .where(eq(seats.tierId, t.id))
-        .orderBy(asc(seats.row), asc(seats.number));
-      return {
-        id: t.id,
-        name: t.name,
-        price: t.price,
-        seats: s,
-      };
-    })
-  );
-
+        .where(
+          inArray(
+            seats.tierId,
+            tiers.map((t) => t.id),
+          ),
+        )
+        .orderBy(asc(seats.row), asc(seats.number))
+    : [];
+  const byTier = new Map<string, typeof allSeats>();
+  for (const seat of allSeats) {
+    const group = byTier.get(seat.tierId) ?? [];
+    group.push(seat);
+    byTier.set(seat.tierId, group);
+  }
+  const tiersWithSeats = tiers.map((t) => ({
+    id: t.id,
+    name: t.name,
+    price: t.price,
+    seats: byTier.get(t.id) ?? [],
+  }));
   return (
     <div className="mx-auto max-w-6xl px-6 py-12">
       <p className="font-mono text-xs uppercase tracking-widest text-zinc-500">
@@ -114,9 +124,9 @@ export default async function EventPage({
                       eq(waitlistEntries.eventId, event.id),
                       or(
                         eq(waitlistEntries.status, "WAITING"),
-                        eq(waitlistEntries.status, "OFFERED")
-                      )
-                    )
+                        eq(waitlistEntries.status, "OFFERED"),
+                      ),
+                    ),
                   )
               : []
           }

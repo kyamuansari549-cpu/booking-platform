@@ -158,7 +158,10 @@ export async function fulfillWaitlist(
 }
 
 /** Expire offers older than OFFER_TTL_HOURS, cascading to the next in line. */
-export async function expireStaleOffers(db: Db): Promise<number> {
+export async function expireStaleOffers(
+  db: Db,
+  eventId?: string,
+): Promise<number> {
   const cutoff = new Date(Date.now() - OFFER_TTL_HOURS * 3600 * 1000);
   const stale = await db
     .select()
@@ -166,6 +169,7 @@ export async function expireStaleOffers(db: Db): Promise<number> {
     .where(
       and(
         eq(waitlistEntries.status, "OFFERED"),
+        eventId ? eq(waitlistEntries.eventId, eventId) : undefined,
         lt(waitlistEntries.offeredAt, cutoff),
       ),
     );

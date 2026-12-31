@@ -226,13 +226,17 @@ async function expireBooking(db: Db, bookingId: string): Promise<void> {
  * Expire every PENDING booking whose hold lapsed. Idempotent — safe to call
  * on every page load and from the cron route.
  */
-export async function expireStaleHolds(db: Db): Promise<number> {
+export async function expireStaleHolds(
+  db: Db,
+  eventId?: string,
+): Promise<number> {
   const stale = await db
     .select({ id: bookings.id })
     .from(bookings)
     .where(
       and(
         eq(bookings.status, "PENDING"),
+        eventId ? eq(bookings.eventId, eventId) : undefined,
         lt(bookings.holdExpiresAt, new Date()),
       ),
     );

@@ -85,10 +85,10 @@ export function SeatMap({
   );
 
   const toggle = (id: string) =>
-    setSelected((prev) =>
-      prev.includes(id)
-        ? prev.filter((x) => x !== id)
-        : [...prev, id].slice(0, MAX_SEATS_PER_BOOKING),
+    setSelected(
+      selected.includes(id)
+        ? selected.filter((x) => x !== id)
+        : [...selected, id].slice(0, MAX_SEATS_PER_BOOKING),
     );
 
   const total = selected.reduce(
@@ -118,7 +118,8 @@ export function SeatMap({
           return;
         }
         setError(
-          "Some of those seats were just taken. The map has been refreshed — pick again.",
+          issue.error ||
+            "Some of those seats were just taken. The map has been refreshed — pick again.",
         );
         setSelected([]);
         router.refresh();
