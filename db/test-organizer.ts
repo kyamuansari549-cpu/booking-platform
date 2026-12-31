@@ -1,3 +1,4 @@
+import { applyForAccess, reviewAccess, effectiveRole } from "@/lib/access";
 /**
  * Tests for organizer analytics + operations against PGlite.
  * Covers: event stats (sold/occupancy/revenue), sales-over-time,
@@ -52,6 +53,9 @@ async function main() {
   await pg.exec(sql);
   const sql1 = readFileSync("db/migrations/0001_add_checked_in_at.sql", "utf8");
   await pg.exec(sql1);
+  await pg.exec(
+    readFileSync("db/migrations/0002_organizer_access.sql", "utf8"),
+  );
 
   const [org] = await tdb
     .insert(schema.users)
@@ -65,6 +69,38 @@ async function main() {
     .insert(schema.users)
     .values({ email: "stranger@demo", name: "Stranger" })
     .returning();
+  const [admin] = await tdb
+    .insert(schema.users)
+    .values({ email: "admin@demo", role: "ADMIN" })
+    .returning();
+  ok("legacy demo account denied", effectiveRole(org.role, null) === "USER");
+  await applyForAccess(db, buyer.id, "Local concert organizer");
+  ok(
+    "cannot approve self",
+    !(await reviewAccess(db, buyer.id, buyer.id, "APPROVED")),
+  );
+  ok(
+    "other users cannot approve",
+    !(await reviewAccess(db, stranger.id, buyer.id, "APPROVED")),
+  );
+  ok("admin approves", await reviewAccess(db, admin.id, buyer.id, "APPROVED"));
+  ok(
+    "approved role active",
+    effectiveRole("ORGANIZER", "APPROVED") === "ORGANIZER",
+  );
+  ok("admin revokes", await reviewAccess(db, admin.id, buyer.id, "REVOKED"));
+  await applyForAccess(db, buyer.id, "Retry application");
+  const [revoked] = await tdb
+    .select()
+    .from(schema.organizerAccess)
+    .where(eq(schema.organizerAccess.userId, buyer.id));
+  ok("reapplying cannot bypass revocation", revoked.status === "REVOKED");
+  await applyForAccess(db, stranger.id, "Local concert organizer");
+  ok("decline", await reviewAccess(db, admin.id, stranger.id, "REJECTED"));
+  ok(
+    "stale approval denied",
+    !(await reviewAccess(db, admin.id, stranger.id, "APPROVED")),
+  );
   const [event] = await tdb
     .insert(schema.events)
     .values({

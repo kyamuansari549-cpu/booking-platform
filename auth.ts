@@ -1,8 +1,9 @@
+import { effectiveRole } from "./lib/access";
 import NextAuth, { type DefaultSession } from "next-auth";
 import Google from "next-auth/providers/google";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { users } from "./db/schema";
+import { users, organizerAccess } from "./db/schema";
 
 declare module "next-auth" {
   interface Session {
@@ -23,8 +24,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   callbacks: {
     // Upsert the user row on every sign in so our domain tables can FK to it.
-    async signIn({ user }) {
-      if (!user.email) return false;
+    async signIn({ user, profile }) {
+      if (!user.email || profile?.email_verified !== true) return false;
       await db
         .insert(users)
         .values({
@@ -45,24 +46,30 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async jwt({ token }) {
       // Sync id/role from the DB on every call so role changes
       // (e.g. USER → ORGANIZER) take effect without re-login.
+      delete token.uid;
+      token.role = "USER";
       const email = token.email;
       if (email) {
         const [row] = await db
-          .select({ id: users.id, role: users.role })
+          .select({
+            id: users.id,
+            role: users.role,
+            approval: organizerAccess.status,
+          })
           .from(users)
+          .leftJoin(organizerAccess, eq(organizerAccess.userId, users.id))
           .where(eq(users.email, email))
           .limit(1);
         if (row) {
           token.uid = row.id;
-          token.role = row.role;
+          token.role = effectiveRole(row.role, row.approval);
         }
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as { id?: string }).id =
-          (token.uid as string) ?? token.sub ?? "";
+        (session.user as { id?: string }).id = (token.uid as string) ?? "";
         (session.user as { role?: string }).role =
           (token.role as string) ?? "USER";
       }

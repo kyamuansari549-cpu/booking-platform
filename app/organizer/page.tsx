@@ -1,57 +1,91 @@
+import { applyForAccess } from "@/lib/access";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/db";
-import { events, users } from "@/db/schema";
+import { events, organizerAccess } from "@/db/schema";
 import { formatDateTime, inr } from "@/lib/format";
 import { getOrganizerOverview } from "@/lib/organizer";
 
-async function becomeOrganizer() {
+async function requestAccess(form: FormData) {
   "use server";
   const session = await auth();
-  if (!session?.user?.id) return;
-  await db
-    .update(users)
-    .set({ role: "ORGANIZER", updatedAt: new Date() })
-    .where(eq(users.id, session.user.id));
+  if (!session?.user.id || session.user.role !== "USER") return;
+  await applyForAccess(db, session.user.id, String(form.get("reason") ?? ""));
   revalidatePath("/organizer");
+  revalidatePath("/admin");
 }
 
 async function togglePublish(eventId: string, to: "PUBLISHED" | "DRAFT") {
   "use server";
   const session = await auth();
-  if (!session?.user?.id) return;
+  if (
+    !session?.user.id ||
+    session.user.role === "USER" ||
+    !["PUBLISHED", "DRAFT"].includes(to)
+  )
+    return;
   await db
     .update(events)
     .set({ status: to, updatedAt: new Date() })
-    .where(and(eq(events.id, eventId), eq(events.organizerId, session.user.id)));
+    .where(
+      and(eq(events.id, eventId), eq(events.organizerId, session.user.id)),
+    );
   revalidatePath("/organizer");
 }
 
 export default async function OrganizerPage() {
   const session = await auth();
   if (!session?.user?.id) {
-    redirect(`/api/auth/signin?callbackUrl=${encodeURIComponent("/organizer")}`);
+    redirect(
+      `/api/auth/signin?callbackUrl=${encodeURIComponent("/organizer")}`,
+    );
   }
 
   if (session.user.role === "USER") {
+    const [request] = await db
+      .select()
+      .from(organizerAccess)
+      .where(eq(organizerAccess.userId, session.user.id));
     return (
-      <div className="mx-auto max-w-2xl px-6 py-24 text-center">
-        <h1 className="text-2xl font-semibold">Organizer access</h1>
-        <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-          Organizers can create events, design seat maps, and track sales.
-        </p>
-        <form action={becomeOrganizer} className="mt-6">
-          <button
-            type="submit"
-            className="rounded-full bg-zinc-950 px-6 py-2.5 text-sm font-medium text-white dark:bg-zinc-50 dark:text-zinc-950"
-          >
-            Become an organizer (demo)
-          </button>
-        </form>
-      </div>
+      <section className="mx-auto max-w-xl px-6 py-16">
+        <p className="text-sm uppercase tracking-widest">SeatBook / Hosting</p>
+        <h1 className="my-4 text-3xl font-semibold">Organizer access</h1>
+        {request ? (
+          <div className="rounded-2xl border p-5">
+            <strong>
+              {request.status === "PENDING"
+                ? "Awaiting admin approval"
+                : request.status === "REVOKED"
+                  ? "Access revoked"
+                  : "Application declined"}
+            </strong>
+            <p className="mt-2 break-words">{request.reason}</p>
+          </div>
+        ) : (
+          <form action={requestAccess}>
+            <p>
+              Tell the admin about your organization and the events you plan to
+              host. You can create events after approval.
+            </p>
+            <label className="mt-6 block">
+              Organization and event details
+              <textarea
+                required
+                name="reason"
+                minLength={10}
+                maxLength={500}
+                className="mt-2 block min-h-32 w-full rounded-xl border p-3"
+              />
+            </label>
+            <button className="mt-5 rounded-xl bg-[#caf292] px-5 py-3 font-semibold text-black">
+              Request access
+            </button>
+          </form>
+        )}
+      </section>
     );
   }
 
@@ -61,7 +95,7 @@ export default async function OrganizerPage() {
       revenue: a.revenue + o.stats.revenue,
       sold: a.sold + o.stats.sold,
     }),
-    { revenue: 0, sold: 0 }
+    { revenue: 0, sold: 0 },
   );
 
   return (
@@ -84,7 +118,7 @@ export default async function OrganizerPage() {
           <StatCard
             label="Waitlist"
             value={String(
-              overview.reduce((a, o) => a + o.stats.waitlistWaiting, 0)
+              overview.reduce((a, o) => a + o.stats.waitlistWaiting, 0),
             )}
           />
         </div>
@@ -135,7 +169,7 @@ export default async function OrganizerPage() {
                     action={togglePublish.bind(
                       null,
                       e.id,
-                      e.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED"
+                      e.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED",
                     )}
                   >
                     <button
@@ -149,22 +183,30 @@ export default async function OrganizerPage() {
               </div>
               <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
                 <span>
-                  <strong className="text-zinc-950 dark:text-zinc-50">{inr(stats.revenue)}</strong>{" "}
+                  <strong className="text-zinc-950 dark:text-zinc-50">
+                    {inr(stats.revenue)}
+                  </strong>{" "}
                   revenue
                 </span>
                 <span>
-                  <strong className="text-zinc-950 dark:text-zinc-50">{stats.sold}/{stats.capacity}</strong>{" "}
+                  <strong className="text-zinc-950 dark:text-zinc-50">
+                    {stats.sold}/{stats.capacity}
+                  </strong>{" "}
                   sold ({stats.occupancyPct}%)
                 </span>
                 {stats.held > 0 && (
                   <span>
-                    <strong className="text-zinc-950 dark:text-zinc-50">{stats.held}</strong>{" "}
+                    <strong className="text-zinc-950 dark:text-zinc-50">
+                      {stats.held}
+                    </strong>{" "}
                     on hold
                   </span>
                 )}
                 {stats.waitlistWaiting > 0 && (
                   <span>
-                    <strong className="text-zinc-950 dark:text-zinc-50">{stats.waitlistWaiting}</strong>{" "}
+                    <strong className="text-zinc-950 dark:text-zinc-50">
+                      {stats.waitlistWaiting}
+                    </strong>{" "}
                     on waitlist
                   </span>
                 )}

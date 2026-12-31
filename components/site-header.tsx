@@ -26,12 +26,14 @@ export async function SiteHeader() {
               My bookings
             </Link>
           )}
-          {session?.user?.role !== "USER" && session?.user && (
+          {session?.user && (
             <Link
               href="/organizer"
               className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
             >
-              Organizer
+              {session.user.role === "USER"
+                ? "Request organizer access"
+                : "Organizer"}
             </Link>
           )}
           {session?.user.role === "ADMIN" && <Link href="/admin">Admin</Link>}

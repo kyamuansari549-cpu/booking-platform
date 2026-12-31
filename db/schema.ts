@@ -57,7 +57,7 @@ export const users = pgTable(
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("users_email_idx").on(t.email)]
+  (t) => [index("users_email_idx").on(t.email)],
 );
 
 export const events = pgTable(
@@ -81,7 +81,7 @@ export const events = pgTable(
   (t) => [
     index("events_status_starts_idx").on(t.status, t.startsAt),
     index("events_organizer_idx").on(t.organizerId),
-  ]
+  ],
 );
 
 export const ticketTiers = pgTable(
@@ -96,7 +96,7 @@ export const ticketTiers = pgTable(
     capacity: integer("capacity").notNull(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
-  (t) => [index("tiers_event_idx").on(t.eventId)]
+  (t) => [index("tiers_event_idx").on(t.eventId)],
 );
 
 export const seats = pgTable(
@@ -114,7 +114,7 @@ export const seats = pgTable(
   (t) => [
     uniqueIndex("seats_tier_label_uidx").on(t.tierId, t.label),
     index("seats_tier_status_idx").on(t.tierId, t.status),
-  ]
+  ],
 );
 
 export const bookings = pgTable(
@@ -137,7 +137,7 @@ export const bookings = pgTable(
   (t) => [
     index("bookings_user_status_idx").on(t.userId, t.status),
     index("bookings_event_status_idx").on(t.eventId, t.status),
-  ]
+  ],
 );
 
 export const bookingSeats = pgTable(
@@ -153,7 +153,7 @@ export const bookingSeats = pgTable(
   (t) => [
     primaryKey({ columns: [t.bookingId, t.seatId] }),
     index("booking_seats_seat_idx").on(t.seatId),
-  ]
+  ],
 );
 
 export const payments = pgTable("payments", {
@@ -193,8 +193,18 @@ export const waitlistEntries = pgTable(
     uniqueIndex("waitlist_user_event_tier_uidx").on(
       t.userId,
       t.eventId,
-      t.tierId
+      t.tierId,
     ),
     index("waitlist_event_status_pos_idx").on(t.eventId, t.status, t.position),
-  ]
+  ],
 );
+
+export const organizerAccess = pgTable("organizer_access", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id),
+  status: varchar("status", { length: 12 }).notNull().default("PENDING"),
+  reason: text("reason").notNull(),
+  reviewedBy: uuid("reviewed_by").references(() => users.id),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});

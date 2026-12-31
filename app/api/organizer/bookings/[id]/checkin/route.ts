@@ -18,6 +18,11 @@ export async function POST(
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   }
+  if (session.user.role === "USER")
+    return NextResponse.json(
+      { error: "Organizer approval required" },
+      { status: 403 },
+    );
   const { id } = await params;
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) {

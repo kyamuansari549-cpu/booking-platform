@@ -77,6 +77,7 @@ export default async function OrganizerEventPage({
     );
   }
 
+  if (session.user.role === "USER") redirect("/organizer");
   const event = await getOrganizerEvent(db, session.user.id, id);
   if (!event) notFound();
 
